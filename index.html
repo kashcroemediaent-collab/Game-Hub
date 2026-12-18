@@ -91,17 +91,19 @@ textarea{height:34vh;font-family:ui-monospace,Menlo,monospace;font-size:12px}
 <script>
 "use strict";
 const KEY="gamehub.library.v1",CKEY="gamehub.consoles.v1";
-const CATS=[["all","ALL"],["emulator","EMULATORS"],["console","CONSOLES"],["game","GAMES"],["fav","FAVORITES"]];
-const CAT_LABEL={emulator:"Emulator",game:"Game"};
+const CATS=[["all","ALL"],["emulator","EMULATORS"],["console","CONSOLES"],["game","GAMES"],["remote","REMOTE PLAY"],["fav","FAVORITES"]];
+const CAT_LABEL={emulator:"Emulator",game:"Game",remote:"Remote Play"};
 const SAMPLE=[
- {id:"s1",title:"Delta",platform:"SNES / N64 / GBA",type:"emulator",console:"",launchURL:"delta://",fallbackURL:"shortcuts://run-shortcut?name=Open%20Delta",fav:true,cover:""},
- {id:"s2",title:"PPSSPP",platform:"PSP",type:"emulator",console:"",launchURL:"ppsspp://",fallbackURL:"",fav:false,cover:""},
- {id:"s3",title:"Provenance",platform:"PS1 and more",type:"emulator",console:"",launchURL:"provenance://",fallbackURL:"",fav:false,cover:""},
- {id:"s4",title:"Super Mario World",platform:"Delta",type:"game",console:"SNES",launchURL:"delta://",fallbackURL:"shortcuts://run-shortcut?name=Mario%20World",fav:false,cover:""},
- {id:"s5",title:"Chrono Trigger",platform:"Delta",type:"game",console:"SNES",launchURL:"delta://",fallbackURL:"",fav:false,cover:""},
- {id:"s6",title:"Crash Bandicoot",platform:"Provenance",type:"game",console:"PS1",launchURL:"provenance://",fallbackURL:"",fav:false,cover:""},
- {id:"s7",title:"Minecraft",platform:"Native iOS",type:"game",console:"",launchURL:"minecraft://",fallbackURL:"https://apps.apple.com/app/id479516143",fav:true,cover:""},
- {id:"s8",title:"Asphalt 9",platform:"Native iOS",type:"game",console:"",launchURL:"asphalt9://",fallbackURL:"https://apps.apple.com/search?term=asphalt%209",fav:false,cover:""}
+ {id:"s1",title:"Delta",type:"emulator",console:"",launchURL:"delta://",fallbackURL:"shortcuts://run-shortcut?name=Open%20Delta",fav:true,cover:""},
+ {id:"s2",title:"PPSSPP",type:"emulator",console:"",launchURL:"ppsspp://",fallbackURL:"",fav:false,cover:""},
+ {id:"s3",title:"Provenance",type:"emulator",console:"",launchURL:"provenance://",fallbackURL:"",fav:false,cover:""},
+ {id:"s4",title:"Super Mario World",type:"game",console:"SNES",launchURL:"delta://",fallbackURL:"shortcuts://run-shortcut?name=Mario%20World",fav:false,cover:""},
+ {id:"s5",title:"Chrono Trigger",type:"game",console:"SNES",launchURL:"delta://",fallbackURL:"",fav:false,cover:""},
+ {id:"s6",title:"Crash Bandicoot",type:"game",console:"PS1",launchURL:"provenance://",fallbackURL:"",fav:false,cover:""},
+ {id:"s7",title:"Minecraft",type:"game",console:"",launchURL:"minecraft://",fallbackURL:"https://apps.apple.com/app/id479516143",fav:true,cover:""},
+ {id:"s8",title:"Asphalt 9",type:"game",console:"",launchURL:"asphalt9://",fallbackURL:"https://apps.apple.com/search?term=asphalt%209",fav:false,cover:""},
+ {id:"s9",title:"PS Remote Play",type:"remote",console:"PS5",launchURL:"pspremoteplay://",fallbackURL:"https://apps.apple.com/search?term=ps%20remote%20play",fav:false,cover:""},
+ {id:"s10",title:"Moonlight",type:"remote",console:"",launchURL:"moonlight://",fallbackURL:"https://apps.apple.com/search?term=moonlight%20game%20streaming",fav:false,cover:""}
 ];
 let lib=load(),cmeta=loadC(),oc=null,tab=0,idx=0,modal=null,pendingCover=null,delArmed=false,toastT=null;
 const $=s=>document.querySelector(s);
@@ -147,7 +149,7 @@ function render(){
   tr.innerHTML=items.map((g,i)=>{
     const h=hue(g.title);
     const bg=g.cover?`background-image:url('${g.cover.replace(/'/g,"%27")}')`:`background:linear-gradient(155deg,hsl(${h},70%,28%),hsl(${(h+70)%360},65%,12%))`;
-    return `<div class="card" data-i="${i}"><div class="cover" style="${bg}">${g.cover?"":esc(initials(g.title))}</div><span class="badge">${esc(g.platform||CAT_LABEL[g.type]||"")}</span>${g.fav?'<span class="star">★</span>':""}</div>`;
+    return `<div class="card" data-i="${i}"><div class="cover" style="${bg}">${g.cover?"":esc(initials(g.title))}</div><span class="badge">${esc(g._c?g.platform:(g.console||CAT_LABEL[g.type]||""))}</span>${g.fav?'<span class="star">★</span>':""}</div>`;
   }).join("");
   const st=$("#stage");st.querySelectorAll(".empty").forEach(e=>e.remove());
   if(!items.length)st.insertAdjacentHTML("beforeend",`<div class="empty">${CATS[tab][0]==="fav"?"No favorites yet. Open Options on a game to add one.":isCT()?(oc===null?"No consoles yet. Press X to add one, or type a console name when you add a game.":"No games in this console yet. Press X to add one."):"Nothing here yet. Press X to add a game or app."}</div>`);
@@ -162,7 +164,7 @@ function update(instant){
   if(instant){void tr.offsetWidth;tr.style.transition=""}
   const g=cur();
   $("#itTitle").textContent=g?g.title:"No game selected";
-  $("#itPlat").textContent=g?(g.platform||CAT_LABEL[g.type]||""):"";
+  $("#itPlat").textContent=g?(g._c?g.platform:(g.console||CAT_LABEL[g.type]||"")):"";
   $("#startBtn").disabled=!g;$("#startBtn").textContent=g&&g._c?"OPEN CONSOLE":"START GAME";$("#xLbl").textContent=isCT()&&oc===null?"Add console":"Add game / app";
 }
 function move(d){const n=list().length;if(!n)return;const j=Math.max(0,Math.min(n-1,idx+d));if(j!==idx){idx=j;update()}}
@@ -200,15 +202,14 @@ function openModal(html){if(modal){modal.remove();modal=null}delArmed=false;cons
 function closeModal(){if(modal){modal.remove();modal=null;pendingCover=null;delArmed=false}}
 
 function openForm(g){
-  const e=!!g;g=g||{title:"",platform:"",type:(["emulator","game"].includes(CATS[tab][0])?CATS[tab][0]:"game"),launchURL:"",fallbackURL:"",fav:false,cover:"",console:oc||""};
+  const e=!!g;g=g||{title:"",type:(["emulator","game","remote"].includes(CATS[tab][0])?CATS[tab][0]:"game"),launchURL:"",fallbackURL:"",fav:false,cover:"",console:oc||""};
   pendingCover=g.cover||"";
   const m=openModal(`<h2>${e?"Edit game":"Add game / app"}</h2>
   <div class="grid">
    <label>Title<input type="text" id="fTitle" value="${esc(g.title)}" autocomplete="off"></label>
-   <label>Platform<input type="text" id="fPlat" value="${esc(g.platform)}" placeholder="e.g. Delta · SNES" autocomplete="off"></label>
-   <label>Type<select id="fCat">${["emulator","game"].map(c=>`<option value="${c}"${g.type===c?" selected":""}>${CAT_LABEL[c]}</option>`).join("")}</select></label>
+   <label>Type<select id="fCat">${["emulator","game","remote"].map(c=>`<option value="${c}"${g.type===c?" selected":""}>${CAT_LABEL[c]}</option>`).join("")}</select></label>
    <label>Cover image<input type="file" id="fCover" accept="image/*"></label>
-   <label class="full">Console (pick one, or type a new name to create it)<input type="text" id="fCon" list="conList" value="${esc(g.console)}" placeholder="e.g. SNES" autocomplete="off"><datalist id="conList">${cons().map(c=>`<option value="${esc(c.name)}">`).join("")}</datalist></label>
+   <label>Console<input type="text" id="fCon" list="conList" value="${esc(g.console)}" placeholder="Pick one, or type a new name" autocomplete="off"><datalist id="conList">${cons().map(c=>`<option value="${esc(c.name)}">`).join("")}</datalist></label>
    <label class="full">Launch URL (deep link or app scheme)<input type="url" id="fLaunch" value="${esc(g.launchURL)}" placeholder="delta://" autocapitalize="off" autocorrect="off"></label>
    <label class="full">Fallback URL (optional, e.g. a Shortcuts link)<input type="url" id="fFall" value="${esc(g.fallbackURL)}" placeholder="shortcuts://run-shortcut?name=…" autocapitalize="off" autocorrect="off"></label>
    <label class="chk full"><input type="checkbox" id="fFav"${g.fav?" checked":""}> Favorite</label>
@@ -227,7 +228,7 @@ function openForm(g){
   };
   m.querySelector("#fSave").onclick=()=>{
     const msg=$("#fMsg");msg.style.color="";
-    const o={id:g.id||uid(),title:$("#fTitle").value.trim(),platform:$("#fPlat").value.trim(),type:$("#fCat").value,console:canon($("#fCon").value),
+    const o={id:g.id||uid(),title:$("#fTitle").value.trim(),type:$("#fCat").value,console:canon($("#fCon").value),
       launchURL:$("#fLaunch").value.trim(),fallbackURL:$("#fFall").value.trim(),fav:$("#fFav").checked,cover:pendingCover||""};
     if(!o.title){msg.textContent="Enter a title.";return}
     if(o.launchURL&&!hasScheme(o.launchURL)){msg.textContent="Launch URL needs a scheme, like delta:// or https://";return}
@@ -329,8 +330,8 @@ function openIO(){
     const arr=Array.isArray(d)?d:d&&d.games;
     if(!Array.isArray(arr)){msg.textContent="Expected a list of games.";return}
     const clean=arr.filter(x=>x&&typeof x.title==="string"&&x.title.trim()).map(x=>({
-      id:typeof x.id==="string"&&x.id?x.id:uid(),title:x.title.trim().slice(0,80),platform:String(x.platform||"").slice(0,60),
-      type:x.type==="game"||(x.type!=="emulator"&&x.category==="native")?"game":"emulator",launchURL:String(x.launchURL||"").trim(),
+      id:typeof x.id==="string"&&x.id?x.id:uid(),title:x.title.trim().slice(0,80),
+      type:x.type==="remote"?"remote":x.type==="game"||(x.type!=="emulator"&&x.category==="native")?"game":"emulator",launchURL:String(x.launchURL||"").trim(),
       fallbackURL:String(x.fallbackURL||"").trim(),console:String(x.console||"").trim().slice(0,40),fav:!!x.fav,cover:typeof x.cover==="string"&&x.cover.startsWith("data:image/")?x.cover:""}));
     if(!clean.length){msg.textContent="No valid games found.";return}
     const prev=lib.slice();
