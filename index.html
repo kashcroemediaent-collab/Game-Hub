@@ -81,7 +81,7 @@ textarea{height:34vh;font-family:ui-monospace,Menlo,monospace;font-size:12px}
   <div class="info"><div><div class="t" id="itTitle">&nbsp;</div><div class="p" id="itPlat"></div></div><button class="start" id="startBtn">START GAME</button></div>
   <div class="bar">
     <button class="hint" data-k="A"><b style="background:#5be37d">A</b>Launch</button>
-    <button class="hint" data-k="X"><b style="background:#4aa3ff">X</b>Add game / app</button>
+    <button class="hint" data-k="X"><b style="background:#4aa3ff">X</b><span id="xLbl">Add game / app</span></button>
     <button class="hint" data-k="Y"><b style="background:#ffd24a">Y</b>Options</button>
     <button class="hint" data-k="B"><b style="background:#ff5a6a">B</b>Back</button>
   </div>
@@ -90,24 +90,35 @@ textarea{height:34vh;font-family:ui-monospace,Menlo,monospace;font-size:12px}
 <input type="file" id="fileIn" accept="application/json,.json" hidden>
 <script>
 "use strict";
-const KEY="gamehub.library.v1";
-const CATS=[["all","ALL"],["native","NATIVE iOS"],["ps","PS1 / PSP"],["snes","SNES / N64"],["fav","FAVORITES"]];
-const CAT_LABEL={native:"Native iOS",ps:"PS1 / PSP",snes:"SNES / N64"};
+const KEY="gamehub.library.v1",CKEY="gamehub.consoles.v1";
+const CATS=[["all","ALL"],["emulator","EMULATORS"],["console","CONSOLES"],["game","GAMES"],["fav","FAVORITES"]];
+const CAT_LABEL={emulator:"Emulator",game:"Game"};
 const SAMPLE=[
- {id:"s1",title:"Delta Library",platform:"Delta · SNES / N64",category:"snes",launchURL:"delta://",fallbackURL:"shortcuts://run-shortcut?name=Open%20Delta",fav:true,cover:""},
- {id:"s2",title:"PPSSPP",platform:"PSP emulator",category:"ps",launchURL:"ppsspp://",fallbackURL:"",fav:false,cover:""},
- {id:"s3",title:"Provenance (PS1)",platform:"PS1 emulator",category:"ps",launchURL:"provenance://",fallbackURL:"shortcuts://run-shortcut?name=Open%20Provenance",fav:false,cover:""},
- {id:"s4",title:"Minecraft",platform:"Native iOS",category:"native",launchURL:"minecraft://",fallbackURL:"https://apps.apple.com/app/id479516143",fav:true,cover:""},
- {id:"s5",title:"Asphalt 9",platform:"Native iOS",category:"native",launchURL:"asphalt9://",fallbackURL:"https://apps.apple.com/search?term=asphalt%209",fav:false,cover:""}
+ {id:"s1",title:"Delta",platform:"SNES / N64 / GBA",type:"emulator",console:"",launchURL:"delta://",fallbackURL:"shortcuts://run-shortcut?name=Open%20Delta",fav:true,cover:""},
+ {id:"s2",title:"PPSSPP",platform:"PSP",type:"emulator",console:"",launchURL:"ppsspp://",fallbackURL:"",fav:false,cover:""},
+ {id:"s3",title:"Provenance",platform:"PS1 and more",type:"emulator",console:"",launchURL:"provenance://",fallbackURL:"",fav:false,cover:""},
+ {id:"s4",title:"Super Mario World",platform:"Delta",type:"game",console:"SNES",launchURL:"delta://",fallbackURL:"shortcuts://run-shortcut?name=Mario%20World",fav:false,cover:""},
+ {id:"s5",title:"Chrono Trigger",platform:"Delta",type:"game",console:"SNES",launchURL:"delta://",fallbackURL:"",fav:false,cover:""},
+ {id:"s6",title:"Crash Bandicoot",platform:"Provenance",type:"game",console:"PS1",launchURL:"provenance://",fallbackURL:"",fav:false,cover:""},
+ {id:"s7",title:"Minecraft",platform:"Native iOS",type:"game",console:"",launchURL:"minecraft://",fallbackURL:"https://apps.apple.com/app/id479516143",fav:true,cover:""},
+ {id:"s8",title:"Asphalt 9",platform:"Native iOS",type:"game",console:"",launchURL:"asphalt9://",fallbackURL:"https://apps.apple.com/search?term=asphalt%209",fav:false,cover:""}
 ];
-let lib=load(),tab=0,idx=0,modal=null,pendingCover=null,delArmed=false,toastT=null;
+let lib=load(),cmeta=loadC(),oc=null,tab=0,idx=0,modal=null,pendingCover=null,delArmed=false,toastT=null;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=()=>"g"+Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
 const hasScheme=u=>/^[a-z][a-z0-9+.\-]*:\S*$/i.test((u||"").trim());
 
+function mig(g){if(!g.type)g.type=g.category==="native"?"game":"emulator";if(g.type==="console")g.type="emulator";if(typeof g.console!=="string")g.console="";return g}
+function loadC(){try{const a=JSON.parse(localStorage.getItem(CKEY));if(Array.isArray(a))return a.filter(c=>c&&typeof c.name==="string"&&c.name)}catch(e){}return []}
+function saveC(){try{localStorage.setItem(CKEY,JSON.stringify(cmeta));return true}catch(e){say("Couldn’t save consoles: storage is full or blocked.",1);return false}}
+function cons(){const m=new Map();cmeta.forEach(c=>m.set(c.name.toLowerCase(),{name:c.name,cover:c.cover||"",count:0}));
+  lib.forEach(g=>{const n=(g.console||"").trim();if(!n)return;const k=n.toLowerCase();if(!m.has(k))m.set(k,{name:n,cover:"",count:0});m.get(k).count++});
+  return [...m.values()].sort((a,b)=>a.name.localeCompare(b.name))}
+function canon(v){v=(v||"").trim().slice(0,40);const f=cons().find(c=>c.name.toLowerCase()===v.toLowerCase());return f?f.name:v}
+function isCT(){return CATS[tab][0]==="console"}
 function load(){
-  try{const a=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(a)&&a.length)return a}catch(e){}
+  try{const a=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(a)&&a.length)return a.map(mig)}catch(e){}
   return JSON.parse(JSON.stringify(SAMPLE));
 }
 function save(){
@@ -118,22 +129,28 @@ function say(msg,err,ms){
   const t=$("#toast");t.textContent=msg;t.className="show"+(err?" err":"");
   clearTimeout(toastT);toastT=setTimeout(()=>t.className="",ms||4200);
 }
-function list(){const c=CATS[tab][0];return lib.filter(g=>c==="all"||(c==="fav"?g.fav:g.category===c))}
+function list(){const c=CATS[tab][0];
+  if(c==="console"){
+    if(oc===null)return cons().map(x=>({_c:1,id:"c:"+x.name,title:x.name,platform:x.count+(x.count===1?" game":" games"),cover:x.cover,fav:false}));
+    return lib.filter(g=>(g.console||"").toLowerCase()===oc.toLowerCase());
+  }
+  return lib.filter(g=>c==="all"||(c==="fav"?g.fav:g.type===c))}
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
 function initials(t){return t.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase()}
 function cur(){return list()[idx]}
 
 function render(){
-  $("#tabs").innerHTML='<span class="bump" id="bL">L1</span>'+CATS.map((c,i)=>`<button class="tab${i===tab?" on":""}" data-t="${i}">${c[1]}</button>`).join("")+'<span class="bump" id="bR">R1</span>';
+  if(oc!==null&&!cons().some(c=>c.name.toLowerCase()===oc.toLowerCase()))oc=null;
+  $("#tabs").innerHTML='<span class="bump" id="bL">L1</span>'+CATS.map((c,i)=>`<button class="tab${i===tab?" on":""}" data-t="${i}">${c[0]==="console"&&oc!==null?"CONSOLES › "+esc(oc):c[1]}</button>`).join("")+'<span class="bump" id="bR">R1</span>';
   const items=list();if(idx>=items.length)idx=Math.max(0,items.length-1);
   const tr=$("#track");
   tr.innerHTML=items.map((g,i)=>{
     const h=hue(g.title);
     const bg=g.cover?`background-image:url('${g.cover.replace(/'/g,"%27")}')`:`background:linear-gradient(155deg,hsl(${h},70%,28%),hsl(${(h+70)%360},65%,12%))`;
-    return `<div class="card" data-i="${i}"><div class="cover" style="${bg}">${g.cover?"":esc(initials(g.title))}</div><span class="badge">${esc(g.platform||CAT_LABEL[g.category]||"")}</span>${g.fav?'<span class="star">★</span>':""}</div>`;
+    return `<div class="card" data-i="${i}"><div class="cover" style="${bg}">${g.cover?"":esc(initials(g.title))}</div><span class="badge">${esc(g.platform||CAT_LABEL[g.type]||"")}</span>${g.fav?'<span class="star">★</span>':""}</div>`;
   }).join("");
   const st=$("#stage");st.querySelectorAll(".empty").forEach(e=>e.remove());
-  if(!items.length)st.insertAdjacentHTML("beforeend",`<div class="empty">${CATS[tab][0]==="fav"?"No favorites yet. Open Options on a game to add one.":"Nothing here yet. Press X to add a game or app."}</div>`);
+  if(!items.length)st.insertAdjacentHTML("beforeend",`<div class="empty">${CATS[tab][0]==="fav"?"No favorites yet. Open Options on a game to add one.":isCT()?(oc===null?"No consoles yet. Press X to add one, or type a console name when you add a game.":"No games in this console yet. Press X to add one."):"Nothing here yet. Press X to add a game or app."}</div>`);
   update(true);
 }
 function update(instant){
@@ -145,16 +162,17 @@ function update(instant){
   if(instant){void tr.offsetWidth;tr.style.transition=""}
   const g=cur();
   $("#itTitle").textContent=g?g.title:"No game selected";
-  $("#itPlat").textContent=g?(g.platform||CAT_LABEL[g.category]||""):"";
-  $("#startBtn").disabled=!g;
+  $("#itPlat").textContent=g?(g.platform||CAT_LABEL[g.type]||""):"";
+  $("#startBtn").disabled=!g;$("#startBtn").textContent=g&&g._c?"OPEN CONSOLE":"START GAME";$("#xLbl").textContent=isCT()&&oc===null?"Add console":"Add game / app";
 }
 function move(d){const n=list().length;if(!n)return;const j=Math.max(0,Math.min(n-1,idx+d));if(j!==idx){idx=j;update()}}
-function setTab(d){tab=(tab+d+CATS.length)%CATS.length;idx=0;render();flash(d<0?"#bL":"#bR")}
+function setTab(d){tab=(tab+d+CATS.length)%CATS.length;oc=null;idx=0;render();flash(d<0?"#bL":"#bR")}
 function flash(s){const e=$(s);if(!e)return;e.classList.add("on");setTimeout(()=>e.classList.remove("on"),180)}
 
 /* Launching */
 function launch(g){
   g=g||cur();if(!g){say("Nothing to launch. Press X to add a game.",1);return}
+  if(g._c){oc=g.title;idx=0;render();return}
   const urls=[g.launchURL,g.fallbackURL].map(u=>(u||"").trim()).filter(Boolean);
   if(!urls.length){say("“"+g.title+"” has no launch link. Press Y, then Edit, to add one.",1);return}
   const valid=urls.filter(hasScheme);
@@ -178,18 +196,19 @@ function attempt(g,urls,i){
 }
 
 /* Modals */
-function openModal(html){closeModal();const m=document.createElement("div");m.className="modal";m.innerHTML=`<div class="sheet">${html}</div>`;document.body.appendChild(m);m.addEventListener("click",e=>{if(e.target===m)closeModal()});modal=m;return m}
+function openModal(html){if(modal){modal.remove();modal=null}delArmed=false;const m=document.createElement("div");m.className="modal";m.innerHTML=`<div class="sheet">${html}</div>`;document.body.appendChild(m);m.addEventListener("click",e=>{if(e.target===m)closeModal()});modal=m;return m}
 function closeModal(){if(modal){modal.remove();modal=null;pendingCover=null;delArmed=false}}
 
 function openForm(g){
-  const e=!!g;g=g||{title:"",platform:"",category:"native",launchURL:"",fallbackURL:"",fav:false,cover:""};
+  const e=!!g;g=g||{title:"",platform:"",type:(["emulator","game"].includes(CATS[tab][0])?CATS[tab][0]:"game"),launchURL:"",fallbackURL:"",fav:false,cover:"",console:oc||""};
   pendingCover=g.cover||"";
   const m=openModal(`<h2>${e?"Edit game":"Add game / app"}</h2>
   <div class="grid">
    <label>Title<input type="text" id="fTitle" value="${esc(g.title)}" autocomplete="off"></label>
    <label>Platform<input type="text" id="fPlat" value="${esc(g.platform)}" placeholder="e.g. Delta · SNES" autocomplete="off"></label>
-   <label>Category<select id="fCat">${["native","ps","snes"].map(c=>`<option value="${c}"${g.category===c?" selected":""}>${CAT_LABEL[c]}</option>`).join("")}</select></label>
+   <label>Type<select id="fCat">${["emulator","game"].map(c=>`<option value="${c}"${g.type===c?" selected":""}>${CAT_LABEL[c]}</option>`).join("")}</select></label>
    <label>Cover image<input type="file" id="fCover" accept="image/*"></label>
+   <label class="full">Console (pick one, or type a new name to create it)<input type="text" id="fCon" list="conList" value="${esc(g.console)}" placeholder="e.g. SNES" autocomplete="off"><datalist id="conList">${cons().map(c=>`<option value="${esc(c.name)}">`).join("")}</datalist></label>
    <label class="full">Launch URL (deep link or app scheme)<input type="url" id="fLaunch" value="${esc(g.launchURL)}" placeholder="delta://" autocapitalize="off" autocorrect="off"></label>
    <label class="full">Fallback URL (optional, e.g. a Shortcuts link)<input type="url" id="fFall" value="${esc(g.fallbackURL)}" placeholder="shortcuts://run-shortcut?name=…" autocapitalize="off" autocorrect="off"></label>
    <label class="chk full"><input type="checkbox" id="fFav"${g.fav?" checked":""}> Favorite</label>
@@ -208,18 +227,19 @@ function openForm(g){
   };
   m.querySelector("#fSave").onclick=()=>{
     const msg=$("#fMsg");msg.style.color="";
-    const o={id:g.id||uid(),title:$("#fTitle").value.trim(),platform:$("#fPlat").value.trim(),category:$("#fCat").value,
+    const o={id:g.id||uid(),title:$("#fTitle").value.trim(),platform:$("#fPlat").value.trim(),type:$("#fCat").value,console:canon($("#fCon").value),
       launchURL:$("#fLaunch").value.trim(),fallbackURL:$("#fFall").value.trim(),fav:$("#fFav").checked,cover:pendingCover||""};
     if(!o.title){msg.textContent="Enter a title.";return}
     if(o.launchURL&&!hasScheme(o.launchURL)){msg.textContent="Launch URL needs a scheme, like delta:// or https://";return}
     if(o.fallbackURL&&!hasScheme(o.fallbackURL)){msg.textContent="Fallback URL needs a scheme, like shortcuts:// or https://";return}
+    const newCon=!!o.console&&!cons().some(c=>c.name.toLowerCase()===o.console.toLowerCase());
     const prev=lib.slice();
     if(e)lib=lib.map(x=>x.id===o.id?o:x);else lib.push(o);
     if(!save()){lib=prev;return}
     closeModal();
-    if(!list().some(x=>x.id===o.id))tab=0;
+    if(!list().some(x=>x.id===o.id)){tab=0;oc=null}
     idx=Math.max(0,list().findIndex(x=>x.id===o.id));
-    render();say((e?"Saved “":"Added “")+o.title+"”.");
+    render();say((e?"Saved “":"Added “")+o.title+"”."+(newCon?" Created console “"+o.console+"”.":""));
   };
   setTimeout(()=>{const t=$("#fTitle");if(t&&!e)t.focus()},50);
 }
@@ -234,8 +254,46 @@ function shrink(file){
     r.readAsDataURL(file);
   });
 }
+function openConsoleForm(name){
+  const e=!!name,meta=e?cmeta.find(c=>c.name.toLowerCase()===name.toLowerCase()):null;
+  const m=openModal(`<h2>${e?"Edit console":"Add console"}</h2><div class="grid">
+   <label>Name<input type="text" id="cName" value="${esc(name||"")}" placeholder="e.g. Nintendo 64" autocomplete="off"></label>
+   <label>Cover image (optional)<input type="file" id="cCover" accept="image/*"></label></div>
+   <div class="msg" id="cMsg"></div>
+   <div class="row">${e?'<button class="btn bad" id="cDel">Remove console</button>':""}<button class="btn" id="cCancel">Cancel</button><button class="btn pri" id="cSave">Save</button></div>`);
+  pendingCover=meta?meta.cover||"":"";
+  m.querySelector("#cCancel").onclick=closeModal;
+  m.querySelector("#cCover").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;
+    try{pendingCover=await shrink(f);$("#cMsg").style.color="var(--cy)";$("#cMsg").textContent="Cover ready."}
+    catch(x){$("#cMsg").style.color="";$("#cMsg").textContent="Couldn’t read that image. Try a JPG or PNG."}};
+  if(e)m.querySelector("#cDel").onclick=ev=>{
+    if(!delArmed){delArmed=true;ev.target.textContent="Tap again to remove";return}
+    lib.forEach(g=>{if((g.console||"").toLowerCase()===name.toLowerCase())g.console=""});
+    cmeta=cmeta.filter(c=>c.name.toLowerCase()!==name.toLowerCase());save();saveC();closeModal();oc=null;idx=0;render();
+    say("Removed console “"+name+"”. Its games are still in your library.");
+  };
+  m.querySelector("#cSave").onclick=()=>{
+    const n=$("#cName").value.trim().slice(0,40),msg=$("#cMsg");msg.style.color="";
+    if(!n){msg.textContent="Enter a console name.";return}
+    if(cons().some(c=>c.name.toLowerCase()===n.toLowerCase()&&!(e&&c.name.toLowerCase()===name.toLowerCase()))){msg.textContent="That console already exists.";return}
+    const pl=lib.map(g=>Object.assign({},g)),pm=cmeta.slice();
+    if(e){lib.forEach(g=>{if((g.console||"").toLowerCase()===name.toLowerCase())g.console=n});cmeta=cmeta.filter(c=>c.name.toLowerCase()!==name.toLowerCase())}
+    cmeta.push({name:n,cover:pendingCover||""});
+    if(!save()||!saveC()){lib=pl;cmeta=pm;return}
+    closeModal();oc=null;idx=Math.max(0,list().findIndex(x=>x.title===n));render();say((e?"Saved console “":"Added console “")+n+"”.");
+  };
+  setTimeout(()=>{const t=$("#cName");if(t&&!e)t.focus()},50);
+}
+function openConsoleOptions(g){
+  const m=openModal(`<h2>Console · ${esc(g.title)}</h2><div class="menu"><button class="btn" id="kOpen">Open console</button><button class="btn" id="kEdit">Edit name / cover</button><button class="btn" id="kAdd">Add another console</button><button class="btn" id="kIO">Export / import library (JSON)</button><button class="btn" id="kClose">Close</button></div>`);
+  m.querySelector("#kClose").onclick=closeModal;m.querySelector("#kIO").onclick=openIO;
+  m.querySelector("#kEdit").onclick=()=>openConsoleForm(g.title);
+  m.querySelector("#kAdd").onclick=()=>openConsoleForm();
+  m.querySelector("#kOpen").onclick=()=>{closeModal();launch(g)};
+}
 function openOptions(){
   const g=cur();
+  if(g&&g._c){openConsoleOptions(g);return}
   const m=openModal(`<h2>Options${g?" · "+esc(g.title):""}</h2><div class="menu">
     ${g?'<button class="btn" id="oEdit">Edit game</button><button class="btn" id="oFav">'+(g.fav?"Remove from favorites":"Add to favorites")+'</button><button class="btn bad" id="oDel">Delete game</button>':""}
     <button class="btn" id="oIO">Export / import library (JSON)</button>
@@ -257,7 +315,7 @@ function openIO(){
    <div class="msg" id="ioMsg"></div>
    <div class="row"><button class="btn" id="ioCopy">Copy</button><button class="btn" id="ioFile">Choose file…</button><button class="btn" id="ioMerge">Import (merge)</button><button class="btn pri" id="ioRepl">Import (replace)</button><button class="btn" id="ioClose">Close</button></div>`);
   const ta=m.querySelector("#ioText"),msg=m.querySelector("#ioMsg");
-  ta.value=JSON.stringify({app:"game-hub",version:1,games:lib},null,1);
+  ta.value=JSON.stringify({app:"game-hub",version:2,games:lib,consoles:cmeta},null,1);
   m.querySelector("#ioClose").onclick=closeModal;
   m.querySelector("#ioCopy").onclick=async()=>{
     try{await navigator.clipboard.writeText(ta.value);msg.style.color="var(--cy)";msg.textContent="Copied. Paste it into Notes or Files to back it up."}
@@ -272,13 +330,15 @@ function openIO(){
     if(!Array.isArray(arr)){msg.textContent="Expected a list of games.";return}
     const clean=arr.filter(x=>x&&typeof x.title==="string"&&x.title.trim()).map(x=>({
       id:typeof x.id==="string"&&x.id?x.id:uid(),title:x.title.trim().slice(0,80),platform:String(x.platform||"").slice(0,60),
-      category:["native","ps","snes"].includes(x.category)?x.category:"native",launchURL:String(x.launchURL||"").trim(),
-      fallbackURL:String(x.fallbackURL||"").trim(),fav:!!x.fav,cover:typeof x.cover==="string"&&x.cover.startsWith("data:image/")?x.cover:""}));
+      type:x.type==="game"||(x.type!=="emulator"&&x.category==="native")?"game":"emulator",launchURL:String(x.launchURL||"").trim(),
+      fallbackURL:String(x.fallbackURL||"").trim(),console:String(x.console||"").trim().slice(0,40),fav:!!x.fav,cover:typeof x.cover==="string"&&x.cover.startsWith("data:image/")?x.cover:""}));
     if(!clean.length){msg.textContent="No valid games found.";return}
     const prev=lib.slice();
     if(replace)lib=clean;else{const ids=new Set(lib.map(x=>x.id));lib=lib.concat(clean.filter(x=>!ids.has(x.id)))}
     if(!save()){lib=prev;return}
-    closeModal();tab=0;idx=0;render();say("Imported "+clean.length+" game"+(clean.length>1?"s":"")+".");
+    const ic=Array.isArray(d.consoles)?d.consoles.filter(c=>c&&typeof c.name==="string"&&c.name.trim()).map(c=>({name:c.name.trim().slice(0,40),cover:typeof c.cover==="string"&&c.cover.startsWith("data:image/")?c.cover:""})):[];
+    if(replace)cmeta=ic;else ic.forEach(c=>{if(!cmeta.some(x=>x.name.toLowerCase()===c.name.toLowerCase()))cmeta.push(c)});saveC();
+    closeModal();tab=0;oc=null;idx=0;render();say("Imported "+clean.length+" game"+(clean.length>1?"s":"")+".");
   };
   m.querySelector("#ioMerge").onclick=()=>run(false);
   m.querySelector("#ioRepl").onclick=()=>run(true);
@@ -290,8 +350,8 @@ function press(k){
   switch(k){
     case "l":move(-1);break;case "r":move(1);break;
     case "L1":setTab(-1);break;case "R1":setTab(1);break;
-    case "A":launch();break;case "X":openForm();break;case "Y":openOptions();break;
-    case "B":if(tab){tab=0;idx=0;render();say("Back to all games.",0,1500)}else say("You’re at the home screen.",0,1500);break;
+    case "A":launch();break;case "X":if(isCT()&&oc===null)openConsoleForm();else openForm();break;case "Y":openOptions();break;
+    case "B":if(oc!==null){const n=oc;oc=null;idx=Math.max(0,list().findIndex(x=>x.title===n));render()}else if(tab){tab=0;idx=0;render();say("Back to all games.",0,1500)}else say("You’re at the home screen.",0,1500);break;
   }
 }
 addEventListener("keydown",e=>{
@@ -302,7 +362,7 @@ addEventListener("keydown",e=>{
   if(m){e.preventDefault();press(m)}
 });
 document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-t]");if(t&&!modal){tab=+t.dataset.t;idx=0;render();return}
+  const t=e.target.closest("[data-t]");if(t&&!modal){tab=+t.dataset.t;oc=null;idx=0;render();return}
   const k=e.target.closest("[data-k]");if(k){press(k.dataset.k);return}
   const c=e.target.closest(".card");if(c&&!modal){const i=+c.dataset.i;if(i===idx)launch();else{idx=i;update()}}
 });
