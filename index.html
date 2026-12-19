@@ -110,6 +110,19 @@ let lib=load(),cmeta=loadC(),oc=null,tab=0,idx=0,modal=null,pendingCover=null,de
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=()=>"g"+Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
+/* Sound effects: synthesized with Web Audio, no files needed */
+let actx=null,snd=true;try{snd=localStorage.getItem("gamehub.sound")!=="off"}catch(e){}
+function audio(){try{if(!actx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;actx=new C()}if(actx.state==="suspended")actx.resume();return actx}catch(e){return null}}
+function tone(f1,f2,dur,type,vol,delay){const a=audio();if(!a||!snd)return;const t=a.currentTime+(delay||0),o=a.createOscillator(),g=a.createGain();
+  o.type=type||"sine";o.frequency.setValueAtTime(f1,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol||.1,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+dur+.03)}
+const SFX={move(){tone(760,540,.05,"triangle",.1)},tab(){tone(520,800,.07,"triangle",.11)},
+  select(){tone(660,0,.09,"square",.06);tone(990,0,.16,"square",.06,.08)},back(){tone(540,330,.1,"triangle",.1)},error(){tone(210,150,.18,"sawtooth",.07)}};
+function toggleSound(ev){snd=!snd;try{localStorage.setItem("gamehub.sound",snd?"on":"off")}catch(e){}
+  if(ev&&ev.target&&ev.target.id)ev.target.textContent="Sound effects: "+(snd?"On":"Off");
+  say("Sound "+(snd?"on":"off"),0,1200);if(snd)SFX.select()}
+["pointerdown","keydown","touchstart"].forEach(ev=>addEventListener(ev,audio,{once:true,passive:true}));
 const hasScheme=u=>/^[a-z][a-z0-9+.\-]*:\S*$/i.test((u||"").trim());
 
 function mig(g){if(!g.type)g.type=g.category==="native"?"game":"emulator";if(g.type==="console")g.type="emulator";if(typeof g.console!=="string")g.console="";return g}
@@ -128,7 +141,7 @@ function save(){
   try{localStorage.setItem(KEY,JSON.stringify(lib));return true}
   catch(e){say("Couldn’t save: browser storage is full or blocked. Try a smaller cover image.",1);return false}
 }
-function say(msg,err,ms){
+function say(msg,err,ms){if(err)SFX.error();
   const t=$("#toast");t.textContent=msg;t.className="show"+(err?" err":"");
   clearTimeout(toastT);toastT=setTimeout(()=>t.className="",ms||4200);
 }
@@ -168,19 +181,19 @@ function update(instant){
   $("#itPlat").textContent=g?(g._c?g.platform:(g.console||CAT_LABEL[g.type]||"")):"";
   $("#startBtn").disabled=!g;$("#startBtn").textContent=g&&g._c?"OPEN CONSOLE":"START GAME";$("#xLbl").textContent=isCT()&&oc===null?"Add console":"Add game / app";
 }
-function move(d){const n=list().length;if(!n)return;const j=Math.max(0,Math.min(n-1,idx+d));if(j!==idx){idx=j;update()}}
-function setTab(d){tab=(tab+d+CATS.length)%CATS.length;oc=null;idx=0;render();flash(d<0?"#bL":"#bR")}
+function move(d){const n=list().length;if(!n)return;const j=Math.max(0,Math.min(n-1,idx+d));if(j!==idx){idx=j;SFX.move();update()}}
+function setTab(d){SFX.tab();tab=(tab+d+CATS.length)%CATS.length;oc=null;idx=0;render();flash(d<0?"#bL":"#bR")}
 function flash(s){const e=$(s);if(!e)return;e.classList.add("on");setTimeout(()=>e.classList.remove("on"),180)}
 
 /* Launching */
 function launch(g){
   g=g||cur();if(!g){say("Nothing to launch. Press X to add a game.",1);return}
-  if(g._c){oc=g.title;idx=0;render();return}
+  if(g._c){SFX.select();oc=g.title;idx=0;render();return}
   const urls=[g.launchURL,g.fallbackURL].map(u=>(u||"").trim()).filter(Boolean);
   if(!urls.length){say("“"+g.title+"” has no launch link. Press Y, then Edit, to add one.",1);return}
   const valid=urls.filter(hasScheme);
   if(!valid.length){say("Invalid launch link for “"+g.title+"”. Links need a scheme like delta:// or https://",1,6000);return}
-  attempt(g,valid,0);
+  SFX.select();attempt(g,valid,0);
 }
 function attempt(g,urls,i){
   const url=urls[i];let left=false;
@@ -357,8 +370,8 @@ function openConsoleForm(name){
   setTimeout(()=>{const t=$("#cName");if(t&&!e)t.focus()},50);
 }
 function openConsoleOptions(g){
-  const m=openModal(`<h2>Console · ${esc(g.title)}</h2><div class="menu"><button class="btn" id="kOpen">Open console</button><button class="btn" id="kEdit">Edit name / cover</button><button class="btn" id="kAdd">Add another console</button><button class="btn" id="kCov">Find missing covers for all games</button><button class="btn" id="kIO">Export / import library (JSON)</button><button class="btn" id="kClose">Close</button></div>`);
-  m.querySelector("#kClose").onclick=closeModal;m.querySelector("#kIO").onclick=openIO;m.querySelector("#kCov").onclick=fillCovers;
+  const m=openModal(`<h2>Console · ${esc(g.title)}</h2><div class="menu"><button class="btn" id="kOpen">Open console</button><button class="btn" id="kEdit">Edit name / cover</button><button class="btn" id="kAdd">Add another console</button><button class="btn" id="kSnd">Sound effects: ${snd?"On":"Off"}</button><button class="btn" id="kCov">Find missing covers for all games</button><button class="btn" id="kIO">Export / import library (JSON)</button><button class="btn" id="kClose">Close</button></div>`);
+  m.querySelector("#kClose").onclick=closeModal;m.querySelector("#kIO").onclick=openIO;m.querySelector("#kCov").onclick=fillCovers;m.querySelector("#kSnd").onclick=toggleSound;
   m.querySelector("#kEdit").onclick=()=>openConsoleForm(g.title);
   m.querySelector("#kAdd").onclick=()=>openConsoleForm();
   m.querySelector("#kOpen").onclick=()=>{closeModal();launch(g)};
@@ -368,10 +381,10 @@ function openOptions(){
   if(g&&g._c){openConsoleOptions(g);return}
   const m=openModal(`<h2>Options${g?" · "+esc(g.title):""}</h2><div class="menu">
     ${g?'<button class="btn" id="oEdit">Edit game</button><button class="btn" id="oFav">'+(g.fav?"Remove from favorites":"Add to favorites")+'</button><button class="btn bad" id="oDel">Delete game</button>':""}
-    <button class="btn" id="oCov">Find missing covers for all games</button><button class="btn" id="oIO">Export / import library (JSON)</button>
+    <button class="btn" id="oSnd">Sound effects: ${snd?"On":"Off"}</button><button class="btn" id="oCov">Find missing covers for all games</button><button class="btn" id="oIO">Export / import library (JSON)</button>
     <button class="btn" id="oClose">Close</button></div>`);
   m.querySelector("#oClose").onclick=closeModal;
-  m.querySelector("#oIO").onclick=openIO;m.querySelector("#oCov").onclick=fillCovers;
+  m.querySelector("#oIO").onclick=openIO;m.querySelector("#oCov").onclick=fillCovers;m.querySelector("#oSnd").onclick=toggleSound;
   if(g){
     m.querySelector("#oEdit").onclick=()=>openForm(g);
     m.querySelector("#oFav").onclick=()=>{g.fav=!g.fav;save();closeModal();render();say(g.fav?"Added to favorites.":"Removed from favorites.")};
@@ -418,25 +431,26 @@ function openIO(){
 
 /* Input: one dispatcher for touch, keyboard, gamepad */
 function press(k){
-  if(modal){if(k==="B")closeModal();return}
+  if(modal){if(k==="B"){SFX.back();closeModal()}return}
   switch(k){
     case "l":move(-1);break;case "r":move(1);break;
     case "L1":setTab(-1);break;case "R1":setTab(1);break;
     case "A":launch();break;case "X":if(isCT()&&oc===null)openConsoleForm();else openForm();break;case "Y":openOptions();break;
-    case "B":if(oc!==null){const n=oc;oc=null;idx=Math.max(0,list().findIndex(x=>x.title===n));render()}else if(tab){tab=0;idx=0;render();say("Back to all games.",0,1500)}else say("You’re at the home screen.",0,1500);break;
+    case "B":SFX.back();if(oc!==null){const n=oc;oc=null;idx=Math.max(0,list().findIndex(x=>x.title===n));render()}else if(tab){tab=0;idx=0;render();say("Back to all games.",0,1500)}else say("You’re at the home screen.",0,1500);break;
   }
 }
 addEventListener("keydown",e=>{
   const typing=/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName);
   if(e.key==="Escape"){press("B");return}
   if(typing||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key==="m"){toggleSound();return}
   const m={ArrowLeft:"l",ArrowRight:"r",Enter:"A","[":"L1","]":"R1",q:"L1",e:"R1",x:"X",y:"Y",Backspace:"B"}[e.key];
   if(m){e.preventDefault();press(m)}
 });
 document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-t]");if(t&&!modal){tab=+t.dataset.t;oc=null;idx=0;render();return}
+  const t=e.target.closest("[data-t]");if(t&&!modal){SFX.tab();tab=+t.dataset.t;oc=null;idx=0;render();return}
   const k=e.target.closest("[data-k]");if(k){press(k.dataset.k);return}
-  const c=e.target.closest(".card");if(c&&!modal){const i=+c.dataset.i;if(i===idx)launch();else{idx=i;update()}}
+  const c=e.target.closest(".card");if(c&&!modal){const i=+c.dataset.i;if(i===idx)launch();else{idx=i;SFX.move();update()}}
 });
 $("#startBtn").onclick=()=>launch();
 let sx=null;const stage=$("#stage");
