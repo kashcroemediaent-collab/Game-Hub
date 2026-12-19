@@ -73,25 +73,27 @@ textarea{height:34vh;font-family:ui-monospace,Menlo,monospace;font-size:12px}
 @media (max-width:600px){.grid{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
-:root{--ch:clamp(100px,27vh,190px)}
-.rowhint{font-size:11px;color:var(--mut);display:flex;gap:6px;align-items:center}
-#shelves{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:30vh}
-#shelves::-webkit-scrollbar,.lane::-webkit-scrollbar{display:none}
-.row h2{margin:6px 4px 0;font-size:15px;font-weight:700;letter-spacing:.02em}
-.lane{position:relative;display:flex;gap:14px;overflow-x:auto;padding:12px 18px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-.card{width:calc(var(--ch)*.85);transform:none;opacity:1}
-.card.active{transform:scale(1.08);z-index:2}
-.none{color:var(--mut);font-size:13px;padding:30px 4px}
 .pg{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(0,0,0,.6)}.pg i{display:block;height:100%;background:linear-gradient(90deg,var(--cy),var(--pu))}
 .ach{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}.ach img{width:48px;height:48px;border-radius:8px;flex:none;background:#111}
 .ach i{font-style:normal;color:var(--cy);font-size:12px}.ach span{color:var(--mut);font-size:12px}.ach.lk img{filter:grayscale(1);opacity:.6}.ach.lk b{color:#9aa7b3}
 .help{font-size:12px;color:var(--mut);line-height:1.5}
+.topr{display:flex;align-items:center}
+.avbtn{width:30px;height:30px;border-radius:50%;padding:0;margin-left:12px;border:1px solid #33404b;overflow:hidden;flex:none}
+.av{display:flex;align-items:center;justify-content:center;border-radius:50%;object-fit:cover;background:linear-gradient(135deg,var(--cy),var(--pu));color:#000;font-weight:800}
+#popbg{position:fixed;inset:0;z-index:15}
+.pop{position:fixed;z-index:16;top:calc(env(safe-area-inset-top,0px) + 44px);right:max(12px,env(safe-area-inset-right));width:min(310px,88vw);max-height:calc(100vh - 70px);overflow:auto;background:var(--panel);border:1px solid #26313a;border-radius:14px;padding:8px;box-shadow:0 0 30px rgba(155,92,255,.25)}
+.phead{display:flex;gap:10px;align-items:center;padding:8px 8px 12px}
+.pi{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:11px 10px;border-radius:9px;font-size:14px;text-align:left;color:var(--fg);flex-direction:row}
+.pi:active{background:#10161b}.pi input[type=range]{width:120px}.pi input[type=checkbox]{width:20px;height:20px}
+.gr{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.gr img{width:40px;height:40px;border-radius:8px;flex:none;object-fit:cover;background:#111}.gr b{display:block}.gr span{color:var(--mut);font-size:12px}
 </style>
 </head>
 <body>
 <div id="app">
-  <div class="top"><h1>GAME <i>HUB</i></h1><span class="rowhint"><span class="bump" id="bL">L1</span> rows <span class="bump" id="bR">R1</span></span><div id="clock">--:--</div></div>
-    <div class="stage" id="stage"><div id="shelves"></div></div>
+  <div class="top"><h1>GAME <i>HUB</i></h1><div class="topr"><div id="clock">--:--</div><button id="avBtn" class="avbtn" aria-label="Profile and settings"></button></div></div>
+    <div class="tabs" id="tabs"></div>
+  <div class="stage" id="stage"><div id="track"></div></div>
   <div class="info"><div><div class="t" id="itTitle">&nbsp;</div><div class="p" id="itPlat"></div></div><button class="start" id="startBtn">START GAME</button></div>
   <div class="bar">
     <button class="hint" data-k="A"><b style="background:#5be37d">A</b>Launch</button>
@@ -130,7 +132,7 @@ let master=null,noiseBuf=null;
 function bus(a){if(master)return master;
   const lp=a.createBiquadFilter();lp.type="lowpass";lp.frequency.value=7500;
   const comp=a.createDynamicsCompressor(),dly=a.createDelay(.5),fb=a.createGain(),wet=a.createGain(),dl=a.createBiquadFilter(),b=a.createGain();
-  dly.delayTime.value=.12;fb.gain.value=.3;wet.gain.value=.32;dl.type="lowpass";dl.frequency.value=3000;
+  dly.delayTime.value=.12;b.gain.value=prefs.vol/100;fb.gain.value=.3;wet.gain.value=.32;dl.type="lowpass";dl.frequency.value=3000;
   dly.connect(dl);dl.connect(fb);fb.connect(dly);dl.connect(wet);wet.connect(lp);
   b.connect(lp);b.connect(dly);lp.connect(comp);comp.connect(a.destination);master=b;return b}
 function tone(f1,f2,dur,vol,delay){const a=audio();if(!a||!snd)return;const t=a.currentTime+(delay||0),o=a.createOscillator(),g=a.createGain();
@@ -175,55 +177,46 @@ function say(msg,err,ms){if(err)SFX.error();
   const t=$("#toast");t.textContent=msg;t.className="show"+(err?" err":"");
   clearTimeout(toastT);toastT=setTimeout(()=>t.className="",ms||4200);
 }
+const TABS=[["all","ALL"],["emulator","EMULATORS"],["console","CONSOLES"],["game","GAMES"],["remote","REMOTE PLAY"],["fav","FAVORITES"]];
 function consoleCards(){return cons().map(x=>({_c:1,id:"c:"+x.name,title:x.name,platform:x.count+(x.count===1?" game":" games"),cover:x.cover,fav:false}))}
-function rows(){
-  if(oc!==null)return [{key:"console",title:"Consoles › "+oc,items:lib.filter(g=>(g.console||"").toLowerCase()===oc.toLowerCase())}];
-  const R=[],rec=lib.filter(g=>g.lastPlayed).sort((a,b)=>b.lastPlayed-a.lastPlayed).slice(0,12),fav=lib.filter(g=>g.fav);
-  if(rec.length)R.push({key:"recent",title:"Jump back in",items:rec});
-  if(fav.length)R.push({key:"fav",title:"Favorites",items:fav});
-  const em=lib.filter(g=>g.type==="emulator"),gm=lib.filter(g=>g.type==="game"),rm=lib.filter(g=>g.type==="remote");
-  if(em.length)R.push({key:"emulator",title:"Emulators",items:em});
-  R.push({key:"console",title:"Consoles",items:consoleCards()});
-  if(gm.length)R.push({key:"game",title:"Games",items:gm});
-  if(rm.length)R.push({key:"remote",title:"Remote Play",items:rm});
-  R.push({key:"ra",title:"RetroAchievements",items:raItems()});
-  return R}
-function rk(){const r=rows()[tab];return r?r.key:""}
-function list(){const r=rows()[tab];return r?r.items:[]}
-function focusId(id){const R=rows();for(const pass of [0,1])for(let r=0;r<R.length;r++){if(!pass&&/^(recent|fav)$/.test(R[r].key))continue;const i=R[r].items.findIndex(x=>x.id===id);if(i>=0){tab=r;idx=i;return}}}
-function rerender(){const k=rk(),f=cur()&&cur().id;render();const ri=rows().findIndex(r=>r.key===k);if(ri>=0)tab=ri;idx=Math.max(0,list().findIndex(x=>x.id===f));update(true)}
+function rk(){return TABS[tab][0]}
+function list(){const c=rk();
+  if(c==="console")return oc===null?consoleCards():lib.filter(g=>(g.console||"").toLowerCase()===oc.toLowerCase());
+  return lib.filter(g=>c==="all"||(c==="fav"?g.fav:g.type===c))}
+function focusId(id){for(const t of [tab,0]){tab=t;const i=list().findIndex(x=>x.id===id);if(i>=0){idx=i;return}}}
+function rerender(){const f=cur()&&cur().id;render();idx=Math.max(0,list().findIndex(x=>x.id===f));update(true)}
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
 function initials(t){return t.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase()}
 function cur(){return list()[idx]}
 
-const EMPTY={console:"No consoles yet. Press X to add one, or type a console name when you add a game."};
 function cardHTML(g,ri,i){
   const h=hue(g.title),bg=g.cover?`background-image:url('${g.cover.replace(/'/g,"%27")}')`:`background:linear-gradient(155deg,hsl(${h},70%,28%),hsl(${(h+70)%360},65%,12%))`;
   const bd=g._ra?(g._ra==="game"?g.platform.split(" · ")[0]:g._ra==="profile"?"Profile":"RetroAchievements"):(g._c?g.platform:(g.console||CAT_LABEL[g.type]||""));
   return `<div class="card" data-r="${ri}" data-i="${i}"><div class="cover" style="${bg}">${g.cover?"":esc(initials(g.title))}</div><span class="badge">${esc(bd)}</span>${g.fav?'<span class="star">★</span>':""}${g.pct!=null?`<div class="pg"><i style="width:${Math.round(g.pct*100)}%"></i></div>`:""}</div>`}
+const ET={console:"No consoles yet. Press X to add one, or type a console name when you add a game.",fav:"No favorites yet. Press Y on a game to add one."};
 function render(){
   if(oc!==null&&!cons().some(c=>c.name.toLowerCase()===oc.toLowerCase()))oc=null;
-  const R=rows();if(tab>=R.length)tab=Math.max(0,R.length-1);
   const L=list();if(idx>=L.length)idx=Math.max(0,L.length-1);
-  $("#shelves").innerHTML=R.map((r,ri)=>`<section class="row" data-r="${ri}"><h2>${esc(r.title)}</h2><div class="lane">${r.items.length?r.items.map((g,i)=>cardHTML(g,ri,i)).join(""):'<div class="none">'+(EMPTY[r.key]||"Nothing here yet. Press X to add a game or app.")+'</div>'}</div></section>`).join("");
+  $("#tabs").innerHTML='<span class="bump" id="bL">L1</span>'+TABS.map((c,i)=>`<button class="tab${i===tab?" on":""}" data-t="${i}">${c[0]==="console"&&oc!==null?"CONSOLES › "+esc(oc):c[1]}</button>`).join("")+'<span class="bump" id="bR">R1</span>';
+  $("#track").innerHTML=L.map((g,i)=>cardHTML(g,0,i)).join("");
+  const st=$("#stage");st.querySelectorAll(".empty").forEach(e=>e.remove());
+  if(!L.length)st.insertAdjacentHTML("beforeend",`<div class="empty">${ET[rk()]||(isCT()?"No games in this console yet. Press X to add one.":"Nothing here yet. Press X to add a game or app.")}</div>`);
   update(true);
 }
 function update(instant){
-  document.querySelectorAll(".card.active").forEach(c=>c.classList.remove("active"));
-  const sh=$("#shelves"),row=sh.querySelector(`.row[data-r="${tab}"]`),a=row&&row.querySelector(`.card[data-i="${idx}"]`);
-  if(a){a.classList.add("active");const ln=row.querySelector(".lane");const b=instant?"auto":"smooth";
-    if(ln.scrollTo)ln.scrollTo({left:Math.max(0,a.offsetLeft-22),behavior:b});
-    if(sh.scrollTo)sh.scrollTo({top:Math.max(0,row.offsetTop-2),behavior:b})}
-  else if(row&&sh.scrollTo)sh.scrollTo({top:Math.max(0,row.offsetTop-2),behavior:instant?"auto":"smooth"});
+  const cards=[...$("#track").children],tr=$("#track"),a=cards[idx];
+  cards.forEach((c,i)=>c.classList.toggle("active",i===idx));
+  if(instant)tr.style.transition="none";
+  if(a)tr.style.transform=`translate(${-(a.offsetLeft+a.offsetWidth/2)}px,-50%)`;
+  if(instant){void tr.offsetWidth;tr.style.transition=""}
   const g=cur();
   $("#itTitle").textContent=g?g.title:"Nothing selected";
   $("#itPlat").textContent=g?((g._c||g._ra)?g.platform:(g.console||CAT_LABEL[g.type]||"")):"";
-  $("#startBtn").disabled=!g;$("#startBtn").textContent=!g?"START GAME":g._c?"OPEN CONSOLE":g._ra?"VIEW":"START GAME";
+  $("#startBtn").disabled=!g;$("#startBtn").textContent=!g?"START GAME":g._c?"OPEN CONSOLE":"START GAME";
   $("#xLbl").textContent=isCT()&&oc===null?"Add console":"Add game / app";
 }
-function moveRow(d){const n=rows().length,t=Math.max(0,Math.min(n-1,tab+d));if(t!==tab){tab=t;idx=Math.max(0,Math.min(idx,list().length-1));SFX.move();update()}}
 function move(d){const n=list().length;if(!n)return;const j=Math.max(0,Math.min(n-1,idx+d));if(j!==idx){idx=j;SFX.move();update()}}
-function setTab(d){SFX.tab();const n=rows().length;tab=(tab+d+n)%n;idx=Math.max(0,Math.min(idx,list().length-1));update();flash(d<0?"#bL":"#bR")}
+function setTab(d){SFX.tab();tab=(tab+d+TABS.length)%TABS.length;oc=null;idx=0;render();flash(d<0?"#bL":"#bR")}
 function flash(s){const e=$(s);if(!e)return;e.classList.add("on");setTimeout(()=>e.classList.remove("on"),180)}
 
 /* Launching */
@@ -299,17 +292,17 @@ function openForm(g){
     if(!save()){lib=prev;return}
     closeModal();
     if(oc!==null&&(o.console||"").toLowerCase()!==oc.toLowerCase())oc=null;
-    render();focusId(o.id);
+    focusId(o.id);render();
     render();say((e?"Saved “":"Added “")+o.title+"”."+(newCon?" Created console “"+o.console+"”.":""));
   };
   setTimeout(()=>{const t=$("#fTitle");if(t&&!e)t.focus()},50);
 }
-function shrink(file){
+function shrink(file,max){
   return new Promise((res,rej)=>{
     const r=new FileReader();
     r.onerror=rej;
     r.onload=()=>{const im=new Image();im.onerror=rej;
-      im.onload=()=>{const s=Math.min(1,480/Math.max(im.width,im.height)),c=document.createElement("canvas");
+      im.onload=()=>{const s=Math.min(1,(max||480)/Math.max(im.width,im.height)),c=document.createElement("canvas");
         c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext("2d").drawImage(im,0,0,c.width,c.height);res(c.toDataURL("image/jpeg",.82))};
       im.src=r.result};
     r.readAsDataURL(file);
@@ -443,6 +436,64 @@ function openRA(){
     try{localStorage.setItem(RAK,JSON.stringify(ra))}catch(e){}raData={games:[],profile:null,err:""};raLast=null;closeModal();rerender();raRefresh()}}
 setInterval(()=>{if(document.visibilityState==="visible"&&raOn()&&!modal)raRefresh()},60000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!modal)rerender();raRefresh()}});
+/* Profile and settings menu */
+const PK="gamehub.prefs.v1";
+let prefs=(()=>{let p={};try{p=JSON.parse(localStorage.getItem(PK))||{}}catch(e){}return Object.assign({name:"Player",pic:"",vol:70,h24:false},p)})();
+function savePrefs(){try{localStorage.setItem(PK,JSON.stringify(prefs))}catch(e){say("Couldn’t save settings: storage is full. Try a smaller picture.",1)}}
+function avatarHTML(n){return prefs.pic?`<img class="av" src="${esc(prefs.pic)}" style="width:${n}px;height:${n}px" alt="">`:`<span class="av" style="width:${n}px;height:${n}px;font-size:${Math.round(n*.45)}px">${esc((prefs.name||"P").trim().charAt(0).toUpperCase()||"P")}</span>`}
+function refreshAvatar(){$("#avBtn").innerHTML=avatarHTML(28)}
+function closeMenu(){const a=$("#pop"),b=$("#popbg");if(a)a.remove();if(b)b.remove()}
+function openMenu(){
+  if($("#pop")){closeMenu();return}
+  const p=raData.profile;
+  const bg=document.createElement("div");bg.id="popbg";bg.onclick=closeMenu;
+  const pop=document.createElement("div");pop.id="pop";pop.className="pop";
+  pop.innerHTML=`<div class="phead">${avatarHTML(44)}<div><b>${esc(prefs.name||"Player")}</b><div class="cm" style="margin:0">${raOn()&&p?(p.TotalPoints||0)+" RetroAchievements points":"RetroAchievements not connected"}</div></div></div>
+   <button class="pi" data-a="ra"><span>🏆 RetroAchievements</span><span>›</span></button>
+   <button class="pi" data-a="profile"><span>Edit profile</span><span>›</span></button>
+   <label class="pi"><span>Sound effects</span><input type="checkbox" id="pSnd"${snd?" checked":""}></label>
+   <label class="pi"><span>Volume</span><input type="range" id="pVol" min="0" max="100" value="${prefs.vol}"></label>
+   <label class="pi"><span>24-hour clock</span><input type="checkbox" id="pClk"${prefs.h24?" checked":""}></label>
+   <button class="pi" data-a="covers"><span>Find missing covers</span><span>›</span></button>
+   <button class="pi" data-a="io"><span>Export / import library</span><span>›</span></button>`;
+  document.body.appendChild(bg);document.body.appendChild(pop);
+  pop.querySelector("#pSnd").onchange=ev=>{if(ev.target.checked!==snd)toggleSound()};
+  pop.querySelector("#pVol").oninput=ev=>{prefs.vol=+ev.target.value;if(master)master.gain.value=prefs.vol/100;savePrefs()};
+  pop.querySelector("#pVol").onchange=()=>SFX.move();
+  pop.querySelector("#pClk").onchange=ev=>{prefs.h24=ev.target.checked;savePrefs();tick()};
+  pop.addEventListener("click",ev=>{const b=ev.target.closest("[data-a]");if(!b)return;const a=b.dataset.a;closeMenu();
+    ({ra:openRAHome,profile:openProfile,covers:fillCovers,io:openIO})[a]()});
+}
+function openProfile(){
+  let pic=prefs.pic;
+  const rp=raOn()&&raData.profile&&raData.profile.UserPic?RAM+raData.profile.UserPic:"";
+  const m=openModal(`<h2>Edit profile</h2><div class="phead" id="pvAv">${avatarHTML(64)}</div>
+   <div class="grid"><label>Display name<input type="text" id="pName" value="${esc(prefs.name)}" maxlength="24" autocomplete="off"></label>
+   <label>Picture<input type="file" id="pFile" accept="image/*"></label></div>
+   <div class="row">${rp?'<button class="btn" id="pRA">Use my RetroAchievements picture</button>':""}<button class="btn" id="pClear">Remove picture</button></div>
+   <div class="msg" id="pMsg"></div><div class="row"><button class="btn" id="pCancel">Cancel</button><button class="btn pri" id="pSave">Save</button></div>`);
+  const show=()=>{const keep=prefs.pic;prefs.pic=pic;$("#pvAv").innerHTML=avatarHTML(64);prefs.pic=keep};
+  m.querySelector("#pCancel").onclick=closeModal;
+  m.querySelector("#pClear").onclick=()=>{pic="";show()};
+  if(rp)m.querySelector("#pRA").onclick=()=>{pic=rp;show()};
+  m.querySelector("#pFile").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;try{pic=await shrink(f,160);show()}catch(e){$("#pMsg").textContent="Couldn’t read that image."}};
+  m.querySelector("#pSave").onclick=()=>{prefs.name=$("#pName").value.trim().slice(0,24)||"Player";prefs.pic=pic;savePrefs();refreshAvatar();closeModal();say("Profile saved.",0,1800)};
+}
+function openRAHome(){
+  if(!raOn())return openRA();
+  const p=raData.profile||{},lg=p.LastGame&&p.LastGame.Title;
+  const gr=raData.games.map(g=>{const n=Math.max(g.NumAchieved||0,g.NumAchievedHardcore||0),t=g.NumPossibleAchievements||0;
+    return `<button class="gr" data-g="${g.GameID}" data-gt="${esc(g.Title)}"><img src="${g.ImageBoxArt?RAM+g.ImageBoxArt:""}" alt=""><div style="flex:1"><b>${esc(g.Title)}</b><span>${esc(g.ConsoleName||"")} · ${n}/${t} achievements</span></div></button>`}).join("");
+  const m=openModal(`<h2>🏆 RetroAchievements</h2>${raData.err?`<div class="msg">${esc(raData.err)}</div>`:""}
+   <div class="cm" style="margin:0">${esc(ra.user)} · ${p.TotalPoints||0} points${p.Rank?" · rank "+p.Rank+" of "+p.TotalRanked:""}</div>
+   ${lg?`<p class="help">${esc(lg)}${p.RichPresenceMsg?" — "+esc(p.RichPresenceMsg):""}</p>`:""}
+   <h2 style="font-size:14px;margin-top:12px">Recently played</h2>${gr||'<p class="help">No games yet.</p>'}
+   <h2 style="font-size:14px;margin-top:12px">Recent achievements</h2>${flatAch(p).map(achHTML).join("")||'<p class="help">None yet.</p>'}
+   <div class="row"><button class="btn" id="raS">Settings</button><button class="btn pri" id="raX">Close</button></div>`);
+  m.querySelector("#raX").onclick=closeModal;m.querySelector("#raS").onclick=openRA;
+  m.querySelectorAll(".gr").forEach(b=>b.onclick=()=>openGameAch(+b.dataset.g,b.dataset.gt));
+}
+$("#avBtn").onclick=openMenu;refreshAvatar();
 function openConsoleForm(name){
   const e=!!name,meta=e?cmeta.find(c=>c.name.toLowerCase()===name.toLowerCase()):null;
   const m=openModal(`<h2>${e?"Edit console":"Add console"}</h2><div class="grid">
@@ -471,7 +522,7 @@ function openConsoleForm(name){
     if(e){lib.forEach(g=>{if((g.console||"").toLowerCase()===name.toLowerCase())g.console=n});cmeta=cmeta.filter(c=>c.name.toLowerCase()!==name.toLowerCase())}
     cmeta.push({name:n,cover:pendingCover||""});
     if(!save()||!saveC()){lib=pl;cmeta=pm;return}
-    closeModal();oc=null;render();tab=Math.max(0,rows().findIndex(r=>r.key==="console"));idx=Math.max(0,list().findIndex(x=>x.title===n));say((e?"Saved console “":"Added console “")+n+"”.");
+    closeModal();oc=null;tab=2;idx=Math.max(0,list().findIndex(x=>x.title===n));render();say((e?"Saved console “":"Added console “")+n+"”.");
   };
   setTimeout(()=>{const t=$("#cName");if(t&&!e)t.focus()},50);
 }
@@ -538,12 +589,13 @@ function openIO(){
 
 /* Input: one dispatcher for touch, keyboard, gamepad */
 function press(k){
+  if($("#pop")){if(k==="B"||k==="S")closeMenu();return}
   if(modal){if(k==="B"){SFX.back();closeModal()}return}
   switch(k){
-    case "u":moveRow(-1);break;case "d":moveRow(1);break;case "l":move(-1);break;case "r":move(1);break;
+    case "S":openMenu();break;case "l":move(-1);break;case "r":move(1);break;
     case "L1":setTab(-1);break;case "R1":setTab(1);break;
     case "A":launch();break;case "X":if(isCT()&&oc===null)openConsoleForm();else openForm();break;case "Y":openOptions();break;
-    case "B":SFX.back();if(oc!==null){const n=oc;oc=null;tab=Math.max(0,rows().findIndex(r=>r.key==="console"));idx=Math.max(0,list().findIndex(x=>x.title===n));render()}else if(tab){tab=0;idx=0;render()}else say("You’re at the home screen.",0,1500);break;
+    case "B":SFX.back();if(oc!==null){const n=oc;oc=null;idx=Math.max(0,list().findIndex(x=>x.title===n));render()}else if(tab){tab=0;idx=0;render()}else say("You’re at the home screen.",0,1500);break;
   }
 }
 addEventListener("keydown",e=>{
@@ -551,13 +603,13 @@ addEventListener("keydown",e=>{
   if(e.key==="Escape"){press("B");return}
   if(typing||e.metaKey||e.ctrlKey||e.altKey)return;
   if(e.key==="m"){toggleSound();return}
-  const m={ArrowUp:"u",ArrowDown:"d",ArrowLeft:"l",ArrowRight:"r",Enter:"A","[":"L1","]":"R1",q:"L1",e:"R1",x:"X",y:"Y",Backspace:"B"}[e.key];
+  const m={p:"S",ArrowLeft:"l",ArrowRight:"r",Enter:"A","[":"L1","]":"R1",q:"L1",e:"R1",x:"X",y:"Y",Backspace:"B"}[e.key];
   if(m){e.preventDefault();press(m)}
 });
 document.addEventListener("click",e=>{
   const t=e.target.closest("[data-t]");if(t&&!modal){SFX.tab();tab=+t.dataset.t;oc=null;idx=0;render();return}
   const k=e.target.closest("[data-k]");if(k){press(k.dataset.k);return}
-  const c=e.target.closest(".card");if(c&&!modal){const i=+c.dataset.i,r=+c.dataset.r;if(r===tab&&i===idx)launch();else{tab=r;idx=i;SFX.move();update()}}
+  const c=e.target.closest(".card");if(c&&!modal){const i=+c.dataset.i;if(i===idx)launch();else{idx=i;SFX.move();update()}}
 });
 $("#startBtn").onclick=()=>launch();
 
@@ -573,7 +625,7 @@ function poll(t){
   for(const p of pads){
     if(!p)continue;
     const b=i=>!!(p.buttons[i]&&p.buttons[i].pressed),ax=p.axes[0]||0,ay=p.axes[1]||0;
-    const now={u:b(12)||ay<-.6,d:b(13)||ay>.6,l:b(14)||ax<-.6,r:b(15)||ax>.6,L1:b(4),R1:b(5),A:b(0),B:b(1),X:b(2),Y:b(3)};
+    const now={u:b(12)||ay<-.6,d:b(13)||ay>.6,S:b(8),l:b(14)||ax<-.6,r:b(15)||ax>.6,L1:b(4),R1:b(5),A:b(0),B:b(1),X:b(2),Y:b(3)};
     const s=padState[p.index]||(padState[p.index]={});
     for(const k in now){
       const o=s[k]||(s[k]={on:false,t:0,rep:false});
@@ -586,7 +638,7 @@ function poll(t){
 }
 
 /* Clock, PWA manifest, resize */
-function tick(){$("#clock").textContent=new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}
+function tick(){$("#clock").textContent=new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:!prefs.h24})}
 tick();setInterval(tick,1000);
 addEventListener("resize",()=>update(true));
 addEventListener("orientationchange",()=>setTimeout(()=>update(true),250));
