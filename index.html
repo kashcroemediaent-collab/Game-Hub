@@ -72,13 +72,26 @@ textarea{height:34vh;font-family:ui-monospace,Menlo,monospace;font-size:12px}
 :focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 @media (max-width:600px){.grid{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+:root{--ch:clamp(100px,27vh,190px)}
+.rowhint{font-size:11px;color:var(--mut);display:flex;gap:6px;align-items:center}
+#shelves{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:30vh}
+#shelves::-webkit-scrollbar,.lane::-webkit-scrollbar{display:none}
+.row h2{margin:6px 4px 0;font-size:15px;font-weight:700;letter-spacing:.02em}
+.lane{position:relative;display:flex;gap:14px;overflow-x:auto;padding:12px 18px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.card{width:calc(var(--ch)*.85);transform:none;opacity:1}
+.card.active{transform:scale(1.08);z-index:2}
+.none{color:var(--mut);font-size:13px;padding:30px 4px}
+.pg{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(0,0,0,.6)}.pg i{display:block;height:100%;background:linear-gradient(90deg,var(--cy),var(--pu))}
+.ach{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}.ach img{width:48px;height:48px;border-radius:8px;flex:none;background:#111}
+.ach i{font-style:normal;color:var(--cy);font-size:12px}.ach span{color:var(--mut);font-size:12px}.ach.lk img{filter:grayscale(1);opacity:.6}.ach.lk b{color:#9aa7b3}
+.help{font-size:12px;color:var(--mut);line-height:1.5}
 </style>
 </head>
 <body>
 <div id="app">
-  <div class="top"><h1>GAME <i>HUB</i></h1><div id="clock">--:--</div></div>
-  <div class="tabs" id="tabs"></div>
-  <div class="stage" id="stage"><div id="track"></div></div>
+  <div class="top"><h1>GAME <i>HUB</i></h1><span class="rowhint"><span class="bump" id="bL">L1</span> rows <span class="bump" id="bR">R1</span></span><div id="clock">--:--</div></div>
+    <div class="stage" id="stage"><div id="shelves"></div></div>
   <div class="info"><div><div class="t" id="itTitle">&nbsp;</div><div class="p" id="itPlat"></div></div><button class="start" id="startBtn">START GAME</button></div>
   <div class="bar">
     <button class="hint" data-k="A"><b style="background:#5be37d">A</b>Launch</button>
@@ -113,12 +126,29 @@ const uid=()=>"g"+Math.random().toString(36).slice(2,9)+Date.now().toString(36).
 /* Sound effects: synthesized with Web Audio, no files needed */
 let actx=null,snd=true;try{snd=localStorage.getItem("gamehub.sound")!=="off"}catch(e){}
 function audio(){try{if(!actx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;actx=new C()}if(actx.state==="suspended")actx.resume();return actx}catch(e){return null}}
-function tone(f1,f2,dur,type,vol,delay){const a=audio();if(!a||!snd)return;const t=a.currentTime+(delay||0),o=a.createOscillator(),g=a.createGain();
-  o.type=type||"sine";o.frequency.setValueAtTime(f1,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
-  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol||.1,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
-  o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+dur+.03)}
-const SFX={move(){tone(760,540,.05,"triangle",.1)},tab(){tone(520,800,.07,"triangle",.11)},
-  select(){tone(660,0,.09,"square",.06);tone(990,0,.16,"square",.06,.08)},back(){tone(540,330,.1,"triangle",.1)},error(){tone(210,150,.18,"sawtooth",.07)}};
+let master=null,noiseBuf=null;
+function bus(a){if(master)return master;
+  const lp=a.createBiquadFilter();lp.type="lowpass";lp.frequency.value=7500;
+  const comp=a.createDynamicsCompressor(),dly=a.createDelay(.5),fb=a.createGain(),wet=a.createGain(),dl=a.createBiquadFilter(),b=a.createGain();
+  dly.delayTime.value=.12;fb.gain.value=.3;wet.gain.value=.32;dl.type="lowpass";dl.frequency.value=3000;
+  dly.connect(dl);dl.connect(fb);fb.connect(dly);dl.connect(wet);wet.connect(lp);
+  b.connect(lp);b.connect(dly);lp.connect(comp);comp.connect(a.destination);master=b;return b}
+function tone(f1,f2,dur,vol,delay){const a=audio();if(!a||!snd)return;const t=a.currentTime+(delay||0),o=a.createOscillator(),g=a.createGain();
+  o.type="sine";o.frequency.setValueAtTime(f1,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g);g.connect(bus(a));o.start(t);o.stop(t+dur+.03)}
+function swish(dur,vol,f1,f2){const a=audio();if(!a||!snd)return;
+  if(!noiseBuf){noiseBuf=a.createBuffer(1,Math.floor(a.sampleRate*.3),a.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+  const t=a.currentTime,src=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain();
+  src.buffer=noiseBuf;f.type="bandpass";f.Q.value=1.1;f.frequency.setValueAtTime(f1,t);f.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+dur*.35);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  src.connect(f);f.connect(g);g.connect(bus(a));src.start(t);src.stop(t+dur+.02)}
+const SFX={
+  move(){tone(1500,1250,.05,.05);tone(3000,0,.03,.014)},
+  tab(){swish(.17,.1,500,2600)},
+  select(){tone(880,0,.3,.07);tone(1318,0,.36,.06,.07);tone(2637,0,.22,.02,.07)},
+  back(){tone(660,420,.12,.07);swish(.1,.04,1800,500)},
+  error(){tone(190,150,.14,.08);tone(190,150,.14,.08,.12)}};
 function toggleSound(ev){snd=!snd;try{localStorage.setItem("gamehub.sound",snd?"on":"off")}catch(e){}
   if(ev&&ev.target&&ev.target.id)ev.target.textContent="Sound effects: "+(snd?"On":"Off");
   say("Sound "+(snd?"on":"off"),0,1200);if(snd)SFX.select()}
@@ -132,7 +162,7 @@ function cons(){const m=new Map();cmeta.forEach(c=>m.set(c.name.toLowerCase(),{n
   lib.forEach(g=>{const n=(g.console||"").trim();if(!n)return;const k=n.toLowerCase();if(!m.has(k))m.set(k,{name:n,cover:"",count:0});m.get(k).count++});
   return [...m.values()].sort((a,b)=>a.name.localeCompare(b.name))}
 function canon(v){v=(v||"").trim().slice(0,40);const f=cons().find(c=>c.name.toLowerCase()===v.toLowerCase());return f?f.name:v}
-function isCT(){return CATS[tab][0]==="console"}
+function isCT(){return rk()==="console"}
 function load(){
   try{const a=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(a)&&a.length)return a.map(mig)}catch(e){}
   return JSON.parse(JSON.stringify(SAMPLE));
@@ -145,55 +175,67 @@ function say(msg,err,ms){if(err)SFX.error();
   const t=$("#toast");t.textContent=msg;t.className="show"+(err?" err":"");
   clearTimeout(toastT);toastT=setTimeout(()=>t.className="",ms||4200);
 }
-function list(){const c=CATS[tab][0];
-  if(c==="console"){
-    if(oc===null)return cons().map(x=>({_c:1,id:"c:"+x.name,title:x.name,platform:x.count+(x.count===1?" game":" games"),cover:x.cover,fav:false}));
-    return lib.filter(g=>(g.console||"").toLowerCase()===oc.toLowerCase());
-  }
-  return lib.filter(g=>c==="all"||(c==="fav"?g.fav:g.type===c))}
+function consoleCards(){return cons().map(x=>({_c:1,id:"c:"+x.name,title:x.name,platform:x.count+(x.count===1?" game":" games"),cover:x.cover,fav:false}))}
+function rows(){
+  if(oc!==null)return [{key:"console",title:"Consoles › "+oc,items:lib.filter(g=>(g.console||"").toLowerCase()===oc.toLowerCase())}];
+  const R=[],rec=lib.filter(g=>g.lastPlayed).sort((a,b)=>b.lastPlayed-a.lastPlayed).slice(0,12),fav=lib.filter(g=>g.fav);
+  if(rec.length)R.push({key:"recent",title:"Jump back in",items:rec});
+  if(fav.length)R.push({key:"fav",title:"Favorites",items:fav});
+  const em=lib.filter(g=>g.type==="emulator"),gm=lib.filter(g=>g.type==="game"),rm=lib.filter(g=>g.type==="remote");
+  if(em.length)R.push({key:"emulator",title:"Emulators",items:em});
+  R.push({key:"console",title:"Consoles",items:consoleCards()});
+  if(gm.length)R.push({key:"game",title:"Games",items:gm});
+  if(rm.length)R.push({key:"remote",title:"Remote Play",items:rm});
+  R.push({key:"ra",title:"RetroAchievements",items:raItems()});
+  return R}
+function rk(){const r=rows()[tab];return r?r.key:""}
+function list(){const r=rows()[tab];return r?r.items:[]}
+function focusId(id){const R=rows();for(const pass of [0,1])for(let r=0;r<R.length;r++){if(!pass&&/^(recent|fav)$/.test(R[r].key))continue;const i=R[r].items.findIndex(x=>x.id===id);if(i>=0){tab=r;idx=i;return}}}
+function rerender(){const k=rk(),f=cur()&&cur().id;render();const ri=rows().findIndex(r=>r.key===k);if(ri>=0)tab=ri;idx=Math.max(0,list().findIndex(x=>x.id===f));update(true)}
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
 function initials(t){return t.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase()}
 function cur(){return list()[idx]}
 
+const EMPTY={console:"No consoles yet. Press X to add one, or type a console name when you add a game."};
+function cardHTML(g,ri,i){
+  const h=hue(g.title),bg=g.cover?`background-image:url('${g.cover.replace(/'/g,"%27")}')`:`background:linear-gradient(155deg,hsl(${h},70%,28%),hsl(${(h+70)%360},65%,12%))`;
+  const bd=g._ra?(g._ra==="game"?g.platform.split(" · ")[0]:g._ra==="profile"?"Profile":"RetroAchievements"):(g._c?g.platform:(g.console||CAT_LABEL[g.type]||""));
+  return `<div class="card" data-r="${ri}" data-i="${i}"><div class="cover" style="${bg}">${g.cover?"":esc(initials(g.title))}</div><span class="badge">${esc(bd)}</span>${g.fav?'<span class="star">★</span>':""}${g.pct!=null?`<div class="pg"><i style="width:${Math.round(g.pct*100)}%"></i></div>`:""}</div>`}
 function render(){
   if(oc!==null&&!cons().some(c=>c.name.toLowerCase()===oc.toLowerCase()))oc=null;
-  $("#tabs").innerHTML='<span class="bump" id="bL">L1</span>'+CATS.map((c,i)=>`<button class="tab${i===tab?" on":""}" data-t="${i}">${c[0]==="console"&&oc!==null?"CONSOLES › "+esc(oc):c[1]}</button>`).join("")+'<span class="bump" id="bR">R1</span>';
-  const items=list();if(idx>=items.length)idx=Math.max(0,items.length-1);
-  const tr=$("#track");
-  tr.innerHTML=items.map((g,i)=>{
-    const h=hue(g.title);
-    const bg=g.cover?`background-image:url('${g.cover.replace(/'/g,"%27")}')`:`background:linear-gradient(155deg,hsl(${h},70%,28%),hsl(${(h+70)%360},65%,12%))`;
-    return `<div class="card" data-i="${i}"><div class="cover" style="${bg}">${g.cover?"":esc(initials(g.title))}</div><span class="badge">${esc(g._c?g.platform:(g.console||CAT_LABEL[g.type]||""))}</span>${g.fav?'<span class="star">★</span>':""}</div>`;
-  }).join("");
-  const st=$("#stage");st.querySelectorAll(".empty").forEach(e=>e.remove());
-  if(!items.length)st.insertAdjacentHTML("beforeend",`<div class="empty">${CATS[tab][0]==="fav"?"No favorites yet. Open Options on a game to add one.":isCT()?(oc===null?"No consoles yet. Press X to add one, or type a console name when you add a game.":"No games in this console yet. Press X to add one."):"Nothing here yet. Press X to add a game or app."}</div>`);
+  const R=rows();if(tab>=R.length)tab=Math.max(0,R.length-1);
+  const L=list();if(idx>=L.length)idx=Math.max(0,L.length-1);
+  $("#shelves").innerHTML=R.map((r,ri)=>`<section class="row" data-r="${ri}"><h2>${esc(r.title)}</h2><div class="lane">${r.items.length?r.items.map((g,i)=>cardHTML(g,ri,i)).join(""):'<div class="none">'+(EMPTY[r.key]||"Nothing here yet. Press X to add a game or app.")+'</div>'}</div></section>`).join("");
   update(true);
 }
 function update(instant){
-  const cards=[...$("#track").children];
-  cards.forEach((c,i)=>c.classList.toggle("active",i===idx));
-  const tr=$("#track"),a=cards[idx];
-  if(instant){tr.style.transition="none"}
-  if(a)tr.style.transform=`translate(${-(a.offsetLeft+a.offsetWidth/2)}px,-50%)`;
-  if(instant){void tr.offsetWidth;tr.style.transition=""}
+  document.querySelectorAll(".card.active").forEach(c=>c.classList.remove("active"));
+  const sh=$("#shelves"),row=sh.querySelector(`.row[data-r="${tab}"]`),a=row&&row.querySelector(`.card[data-i="${idx}"]`);
+  if(a){a.classList.add("active");const ln=row.querySelector(".lane");const b=instant?"auto":"smooth";
+    if(ln.scrollTo)ln.scrollTo({left:Math.max(0,a.offsetLeft-22),behavior:b});
+    if(sh.scrollTo)sh.scrollTo({top:Math.max(0,row.offsetTop-2),behavior:b})}
+  else if(row&&sh.scrollTo)sh.scrollTo({top:Math.max(0,row.offsetTop-2),behavior:instant?"auto":"smooth"});
   const g=cur();
-  $("#itTitle").textContent=g?g.title:"No game selected";
-  $("#itPlat").textContent=g?(g._c?g.platform:(g.console||CAT_LABEL[g.type]||"")):"";
-  $("#startBtn").disabled=!g;$("#startBtn").textContent=g&&g._c?"OPEN CONSOLE":"START GAME";$("#xLbl").textContent=isCT()&&oc===null?"Add console":"Add game / app";
+  $("#itTitle").textContent=g?g.title:"Nothing selected";
+  $("#itPlat").textContent=g?((g._c||g._ra)?g.platform:(g.console||CAT_LABEL[g.type]||"")):"";
+  $("#startBtn").disabled=!g;$("#startBtn").textContent=!g?"START GAME":g._c?"OPEN CONSOLE":g._ra?"VIEW":"START GAME";
+  $("#xLbl").textContent=isCT()&&oc===null?"Add console":"Add game / app";
 }
+function moveRow(d){const n=rows().length,t=Math.max(0,Math.min(n-1,tab+d));if(t!==tab){tab=t;idx=Math.max(0,Math.min(idx,list().length-1));SFX.move();update()}}
 function move(d){const n=list().length;if(!n)return;const j=Math.max(0,Math.min(n-1,idx+d));if(j!==idx){idx=j;SFX.move();update()}}
-function setTab(d){SFX.tab();tab=(tab+d+CATS.length)%CATS.length;oc=null;idx=0;render();flash(d<0?"#bL":"#bR")}
+function setTab(d){SFX.tab();const n=rows().length;tab=(tab+d+n)%n;idx=Math.max(0,Math.min(idx,list().length-1));update();flash(d<0?"#bL":"#bR")}
 function flash(s){const e=$(s);if(!e)return;e.classList.add("on");setTimeout(()=>e.classList.remove("on"),180)}
 
 /* Launching */
 function launch(g){
   g=g||cur();if(!g){say("Nothing to launch. Press X to add a game.",1);return}
+  if(g._ra){raOpen(g);return}
   if(g._c){SFX.select();oc=g.title;idx=0;render();return}
   const urls=[g.launchURL,g.fallbackURL].map(u=>(u||"").trim()).filter(Boolean);
   if(!urls.length){say("“"+g.title+"” has no launch link. Press Y, then Edit, to add one.",1);return}
   const valid=urls.filter(hasScheme);
   if(!valid.length){say("Invalid launch link for “"+g.title+"”. Links need a scheme like delta:// or https://",1,6000);return}
-  SFX.select();attempt(g,valid,0);
+  SFX.select();g.lastPlayed=Date.now();save();attempt(g,valid,0);
 }
 function attempt(g,urls,i){
   const url=urls[i];let left=false;
@@ -216,7 +258,7 @@ function openModal(html){if(modal){modal.remove();modal=null}delArmed=false;cons
 function closeModal(){if(modal){modal.remove();modal=null;pendingCover=null;delArmed=false}}
 
 function openForm(g){
-  const e=!!g;g=g||{title:"",type:(["emulator","game","remote"].includes(CATS[tab][0])?CATS[tab][0]:"game"),launchURL:"",fallbackURL:"",fav:false,cover:"",console:oc||""};
+  const e=!!g;g=g||{title:"",type:(["emulator","game","remote"].includes(rk())?rk():"game"),launchURL:"",fallbackURL:"",fav:false,cover:"",console:oc||""};
   pendingCover=g.cover||"";
   const m=openModal(`<h2>${e?"Edit game":"Add game / app"}</h2>
   <div class="grid">
@@ -256,8 +298,8 @@ function openForm(g){
     if(e)lib=lib.map(x=>x.id===o.id?o:x);else lib.push(o);
     if(!save()){lib=prev;return}
     closeModal();
-    if(!list().some(x=>x.id===o.id)){tab=0;oc=null}
-    idx=Math.max(0,list().findIndex(x=>x.id===o.id));
+    if(oc!==null&&(o.console||"").toLowerCase()!==oc.toLowerCase())oc=null;
+    render();focusId(o.id);
     render();say((e?"Saved “":"Added “")+o.title+"”."+(newCon?" Created console “"+o.console+"”.":""));
   };
   setTimeout(()=>{const t=$("#fTitle");if(t&&!e)t.focus()},50);
@@ -337,6 +379,70 @@ async function findCovers(title,con,type,resSel,msgSel){
     pendingCover=await toData(c[+im.dataset.i].url);
     msg.textContent=pendingCover.startsWith("data:")?"Cover set.":"Cover set as an online link (couldn’t embed it)."};
 }
+/* RetroAchievements */
+const RAK="gamehub.ra.v1",RAM="https://media.retroachievements.org";
+let ra=(()=>{try{return JSON.parse(localStorage.getItem(RAK))||{}}catch(e){return{}}})(),raData={games:[],profile:null,err:""},raLast=null;
+function raOn(){return !!(ra.user&&(ra.worker||ra.key))}
+async function raGet(ep,q){
+  const p=new URLSearchParams(Object.assign({u:ra.user},q));let url;
+  if(ra.worker)url=ra.worker.replace(/\/$/,"")+"/API_"+ep+".php?"+p;
+  else{p.set("y",ra.key);url="https://retroachievements.org/API/API_"+ep+".php?"+p}
+  const r=await fetch(url);
+  if(!r.ok)throw new Error("RetroAchievements returned "+r.status+(r.status===401||r.status===403?". Check your username and key.":"."));
+  return r.json()}
+function flatAch(sum){const out=[];Object.values((sum&&sum.RecentAchievements)||{}).forEach(g=>Object.values(g).forEach(a=>{if(a&&a.DateAwarded)out.push(Object.assign({earned:true,DateEarned:a.DateAwarded},a))}));
+  return out.sort((a,b)=>String(b.DateAwarded).localeCompare(String(a.DateAwarded)))}
+async function raRefresh(){
+  if(!raOn())return;
+  try{
+    const [sum,rec]=await Promise.all([raGet("GetUserSummary",{g:5,a:10}),raGet("GetUserRecentlyPlayedGames",{c:12})]);
+    raData.profile=sum;raData.games=Array.isArray(rec)?rec:[];raData.err="";
+    const t=flatAch(sum)[0];
+    if(t){const id=t.ID+":"+t.DateAwarded;if(raLast&&raLast!==id)say("🏆 "+t.Title+" · "+t.Points+" pts",0,6000);raLast=id}
+  }catch(e){raData.err=e instanceof TypeError?"The browser couldn’t reach RetroAchievements. The site may block direct browser requests, so use the proxy option in settings.":e.message}
+  if(!modal)rerender();
+}
+function raItems(){
+  if(!raOn())return [{_ra:"setup",id:"ra:setup",title:"Connect RetroAchievements",platform:"Tap to set up",cover:"",fav:false}];
+  if(raData.err)return [{_ra:"setup",id:"ra:err",title:"Can’t load achievements",platform:"Tap for details",cover:"",fav:false}];
+  const p=raData.profile,it=[];
+  if(p)it.push({_ra:"profile",id:"ra:profile",title:ra.user,platform:(p.TotalPoints||0)+" pts"+(p.Rank?" · rank "+p.Rank:""),cover:p.UserPic?RAM+p.UserPic:"",fav:false});
+  raData.games.forEach(g=>{const n=Math.max(g.NumAchieved||0,g.NumAchievedHardcore||0),t=g.NumPossibleAchievements||0;
+    it.push({_ra:"game",id:"ra:"+g.GameID,gameId:g.GameID,title:g.Title,platform:g.ConsoleName+" · "+n+"/"+t,cover:g.ImageBoxArt?RAM+g.ImageBoxArt:"",pct:t?n/t:null,fav:false})});
+  if(!it.length)it.push({_ra:"setup",id:"ra:wait",title:"Loading…",platform:"Fetching achievements",cover:"",fav:false});
+  return it}
+function achHTML(a){const e=a.earned,b=esc(a.BadgeName||"");
+  return `<div class="ach${e?"":" lk"}"><img src="${RAM}/Badge/${b}${e?"":"_lock"}.png" alt=""><div><b>${esc(a.Title)}</b> <i>${a.Points} pts</i><br><span>${esc(a.GameTitle?a.GameTitle+" · ":"")}${esc(a.Description||"")}</span>${e&&a.DateEarned?`<br><span>Earned ${esc(String(a.DateEarned).slice(0,16))}</span>`:""}</div></div>`}
+function raOpen(g){
+  if(g._ra==="setup")return openRA();
+  if(g._ra==="game")return openGameAch(g.gameId,g.title);
+  const p=raData.profile||{},lg=p.LastGame&&p.LastGame.Title;
+  const m=openModal(`<h2>${esc(ra.user)}</h2><div class="cm" style="margin:0">${p.TotalPoints||0} points${p.Rank?" · rank "+p.Rank+" of "+p.TotalRanked:""}</div>
+   ${lg?`<p class="help">${esc(lg)}${p.RichPresenceMsg?" — "+esc(p.RichPresenceMsg):""}</p>`:""}<h2 style="font-size:14px">Recent achievements</h2>${flatAch(p).map(achHTML).join("")||'<p class="help">None yet.</p>'}
+   <div class="row"><button class="btn" id="raS">Settings</button><button class="btn pri" id="raX">Close</button></div>`);
+  m.querySelector("#raX").onclick=closeModal;m.querySelector("#raS").onclick=openRA}
+async function openGameAch(id,title){
+  const m=openModal(`<h2>${esc(title)}</h2><div class="cm" id="achMsg" style="margin:0">Loading…</div><div id="achList"></div><div class="row"><button class="btn pri" id="raX">Close</button></div>`);
+  m.querySelector("#raX").onclick=closeModal;
+  try{const d=await raGet("GetGameInfoAndUserProgress",{g:id});if(!m.isConnected)return;
+    const A=Object.values(d.Achievements||{}).map(a=>Object.assign({earned:!!(a.DateEarned||a.DateEarnedHardcore)},a,{DateEarned:a.DateEarnedHardcore||a.DateEarned}));
+    A.sort((x,y)=>(y.earned-x.earned)||String(y.DateEarned||"").localeCompare(String(x.DateEarned||""))||((x.DisplayOrder||0)-(y.DisplayOrder||0)));
+    $("#achMsg").textContent=A.filter(a=>a.earned).length+" of "+A.length+" earned · "+(d.ConsoleName||"");
+    $("#achList").innerHTML=A.map(achHTML).join("")}
+  catch(e){if(m.isConnected)$("#achMsg").textContent=e instanceof TypeError?"Couldn’t reach RetroAchievements from the browser. Use the proxy option in settings.":e.message}}
+function openRA(){
+  const m=openModal(`<h2>RetroAchievements</h2>${raData.err?`<div class="msg">${esc(raData.err)}</div>`:""}
+   <div class="grid"><label>Username<input type="text" id="raU" value="${esc(ra.user||"")}" autocapitalize="off" autocorrect="off"></label>
+   <label>Web API key<input type="password" id="raK" value="${esc(ra.key||"")}" placeholder="From retroachievements.org settings" autocomplete="off"></label>
+   <label class="full">Proxy URL (recommended, keeps your key off this device)<input type="url" id="raW" value="${esc(ra.worker||"")}" placeholder="https://your-worker.workers.dev" autocapitalize="off"></label></div>
+   <p class="help">Find your key at retroachievements.org → Settings → Keys. With a proxy, leave the key blank. Your key is stored only in this browser.</p>
+   <div class="row">${raOn()?'<button class="btn bad" id="raD">Disconnect</button>':""}<button class="btn" id="raC">Cancel</button><button class="btn pri" id="raSv">Save and connect</button></div>`);
+  m.querySelector("#raC").onclick=closeModal;
+  if(raOn())m.querySelector("#raD").onclick=()=>{ra={};try{localStorage.removeItem(RAK)}catch(e){}raData={games:[],profile:null,err:""};raLast=null;closeModal();rerender()};
+  m.querySelector("#raSv").onclick=()=>{ra={user:$("#raU").value.trim(),key:$("#raK").value.trim(),worker:$("#raW").value.trim()};
+    try{localStorage.setItem(RAK,JSON.stringify(ra))}catch(e){}raData={games:[],profile:null,err:""};raLast=null;closeModal();rerender();raRefresh()}}
+setInterval(()=>{if(document.visibilityState==="visible"&&raOn()&&!modal)raRefresh()},60000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(!modal)rerender();raRefresh()}});
 function openConsoleForm(name){
   const e=!!name,meta=e?cmeta.find(c=>c.name.toLowerCase()===name.toLowerCase()):null;
   const m=openModal(`<h2>${e?"Edit console":"Add console"}</h2><div class="grid">
@@ -365,26 +471,27 @@ function openConsoleForm(name){
     if(e){lib.forEach(g=>{if((g.console||"").toLowerCase()===name.toLowerCase())g.console=n});cmeta=cmeta.filter(c=>c.name.toLowerCase()!==name.toLowerCase())}
     cmeta.push({name:n,cover:pendingCover||""});
     if(!save()||!saveC()){lib=pl;cmeta=pm;return}
-    closeModal();oc=null;idx=Math.max(0,list().findIndex(x=>x.title===n));render();say((e?"Saved console “":"Added console “")+n+"”.");
+    closeModal();oc=null;render();tab=Math.max(0,rows().findIndex(r=>r.key==="console"));idx=Math.max(0,list().findIndex(x=>x.title===n));say((e?"Saved console “":"Added console “")+n+"”.");
   };
   setTimeout(()=>{const t=$("#cName");if(t&&!e)t.focus()},50);
 }
 function openConsoleOptions(g){
-  const m=openModal(`<h2>Console · ${esc(g.title)}</h2><div class="menu"><button class="btn" id="kOpen">Open console</button><button class="btn" id="kEdit">Edit name / cover</button><button class="btn" id="kAdd">Add another console</button><button class="btn" id="kSnd">Sound effects: ${snd?"On":"Off"}</button><button class="btn" id="kCov">Find missing covers for all games</button><button class="btn" id="kIO">Export / import library (JSON)</button><button class="btn" id="kClose">Close</button></div>`);
-  m.querySelector("#kClose").onclick=closeModal;m.querySelector("#kIO").onclick=openIO;m.querySelector("#kCov").onclick=fillCovers;m.querySelector("#kSnd").onclick=toggleSound;
+  const m=openModal(`<h2>Console · ${esc(g.title)}</h2><div class="menu"><button class="btn" id="kOpen">Open console</button><button class="btn" id="kEdit">Edit name / cover</button><button class="btn" id="kAdd">Add another console</button><button class="btn" id="kRA">RetroAchievements settings</button><button class="btn" id="kSnd">Sound effects: ${snd?"On":"Off"}</button><button class="btn" id="kCov">Find missing covers for all games</button><button class="btn" id="kIO">Export / import library (JSON)</button><button class="btn" id="kClose">Close</button></div>`);
+  m.querySelector("#kClose").onclick=closeModal;m.querySelector("#kIO").onclick=openIO;m.querySelector("#kCov").onclick=fillCovers;m.querySelector("#kSnd").onclick=toggleSound;m.querySelector("#kRA").onclick=openRA;
   m.querySelector("#kEdit").onclick=()=>openConsoleForm(g.title);
   m.querySelector("#kAdd").onclick=()=>openConsoleForm();
   m.querySelector("#kOpen").onclick=()=>{closeModal();launch(g)};
 }
 function openOptions(){
   const g=cur();
+  if(g&&g._ra){openRA();return}
   if(g&&g._c){openConsoleOptions(g);return}
   const m=openModal(`<h2>Options${g?" · "+esc(g.title):""}</h2><div class="menu">
     ${g?'<button class="btn" id="oEdit">Edit game</button><button class="btn" id="oFav">'+(g.fav?"Remove from favorites":"Add to favorites")+'</button><button class="btn bad" id="oDel">Delete game</button>':""}
-    <button class="btn" id="oSnd">Sound effects: ${snd?"On":"Off"}</button><button class="btn" id="oCov">Find missing covers for all games</button><button class="btn" id="oIO">Export / import library (JSON)</button>
+    <button class="btn" id="oRA">RetroAchievements settings</button><button class="btn" id="oSnd">Sound effects: ${snd?"On":"Off"}</button><button class="btn" id="oCov">Find missing covers for all games</button><button class="btn" id="oIO">Export / import library (JSON)</button>
     <button class="btn" id="oClose">Close</button></div>`);
   m.querySelector("#oClose").onclick=closeModal;
-  m.querySelector("#oIO").onclick=openIO;m.querySelector("#oCov").onclick=fillCovers;m.querySelector("#oSnd").onclick=toggleSound;
+  m.querySelector("#oIO").onclick=openIO;m.querySelector("#oCov").onclick=fillCovers;m.querySelector("#oSnd").onclick=toggleSound;m.querySelector("#oRA").onclick=openRA;
   if(g){
     m.querySelector("#oEdit").onclick=()=>openForm(g);
     m.querySelector("#oFav").onclick=()=>{g.fav=!g.fav;save();closeModal();render();say(g.fav?"Added to favorites.":"Removed from favorites.")};
@@ -433,10 +540,10 @@ function openIO(){
 function press(k){
   if(modal){if(k==="B"){SFX.back();closeModal()}return}
   switch(k){
-    case "l":move(-1);break;case "r":move(1);break;
+    case "u":moveRow(-1);break;case "d":moveRow(1);break;case "l":move(-1);break;case "r":move(1);break;
     case "L1":setTab(-1);break;case "R1":setTab(1);break;
     case "A":launch();break;case "X":if(isCT()&&oc===null)openConsoleForm();else openForm();break;case "Y":openOptions();break;
-    case "B":SFX.back();if(oc!==null){const n=oc;oc=null;idx=Math.max(0,list().findIndex(x=>x.title===n));render()}else if(tab){tab=0;idx=0;render();say("Back to all games.",0,1500)}else say("You’re at the home screen.",0,1500);break;
+    case "B":SFX.back();if(oc!==null){const n=oc;oc=null;tab=Math.max(0,rows().findIndex(r=>r.key==="console"));idx=Math.max(0,list().findIndex(x=>x.title===n));render()}else if(tab){tab=0;idx=0;render()}else say("You’re at the home screen.",0,1500);break;
   }
 }
 addEventListener("keydown",e=>{
@@ -444,19 +551,16 @@ addEventListener("keydown",e=>{
   if(e.key==="Escape"){press("B");return}
   if(typing||e.metaKey||e.ctrlKey||e.altKey)return;
   if(e.key==="m"){toggleSound();return}
-  const m={ArrowLeft:"l",ArrowRight:"r",Enter:"A","[":"L1","]":"R1",q:"L1",e:"R1",x:"X",y:"Y",Backspace:"B"}[e.key];
+  const m={ArrowUp:"u",ArrowDown:"d",ArrowLeft:"l",ArrowRight:"r",Enter:"A","[":"L1","]":"R1",q:"L1",e:"R1",x:"X",y:"Y",Backspace:"B"}[e.key];
   if(m){e.preventDefault();press(m)}
 });
 document.addEventListener("click",e=>{
   const t=e.target.closest("[data-t]");if(t&&!modal){SFX.tab();tab=+t.dataset.t;oc=null;idx=0;render();return}
   const k=e.target.closest("[data-k]");if(k){press(k.dataset.k);return}
-  const c=e.target.closest(".card");if(c&&!modal){const i=+c.dataset.i;if(i===idx)launch();else{idx=i;SFX.move();update()}}
+  const c=e.target.closest(".card");if(c&&!modal){const i=+c.dataset.i,r=+c.dataset.r;if(r===tab&&i===idx)launch();else{tab=r;idx=i;SFX.move();update()}}
 });
 $("#startBtn").onclick=()=>launch();
-let sx=null;const stage=$("#stage");
-stage.addEventListener("pointerdown",e=>{sx=e.clientX});
-stage.addEventListener("pointerup",e=>{if(sx==null)return;const d=e.clientX-sx;sx=null;if(Math.abs(d)>50)move(d<0?1:-1)});
-stage.addEventListener("pointercancel",()=>{sx=null});
+
 
 /* Gamepad polling starts after the first user interaction */
 let padOn=false;const padState={};
@@ -468,13 +572,13 @@ function poll(t){
   const pads=navigator.getGamepads?navigator.getGamepads():[];
   for(const p of pads){
     if(!p)continue;
-    const b=i=>!!(p.buttons[i]&&p.buttons[i].pressed),ax=p.axes[0]||0;
-    const now={l:b(14)||ax<-.6,r:b(15)||ax>.6,L1:b(4),R1:b(5),A:b(0),B:b(1),X:b(2),Y:b(3)};
+    const b=i=>!!(p.buttons[i]&&p.buttons[i].pressed),ax=p.axes[0]||0,ay=p.axes[1]||0;
+    const now={u:b(12)||ay<-.6,d:b(13)||ay>.6,l:b(14)||ax<-.6,r:b(15)||ax>.6,L1:b(4),R1:b(5),A:b(0),B:b(1),X:b(2),Y:b(3)};
     const s=padState[p.index]||(padState[p.index]={});
     for(const k in now){
       const o=s[k]||(s[k]={on:false,t:0,rep:false});
       if(now[k]&&!o.on){o.on=true;o.t=t;o.rep=false;press(k)}
-      else if(now[k]&&(k==="l"||k==="r")&&t-o.t>(o.rep?120:380)){o.t=t;o.rep=true;press(k)}
+      else if(now[k]&&/^[lrud]$/.test(k)&&t-o.t>(o.rep?120:380)){o.t=t;o.rep=true;press(k)}
       else if(!now[k])o.on=false;
     }
   }
@@ -487,7 +591,7 @@ tick();setInterval(tick,1000);
 addEventListener("resize",()=>update(true));
 addEventListener("orientationchange",()=>setTimeout(()=>update(true),250));
 if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}
-render();
+render();raRefresh();
 </script>
 </body>
 </html>
