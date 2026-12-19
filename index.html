@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <style>
 :root{--bg:#000;--fg:#eaf6ff;--mut:#7d8b99;--cy:#22e5ff;--pu:#9b5cff;--line:#1d252c;--panel:#07090b;--bad:#ff5a6a;
---ch:clamp(120px,calc((100vh - 200px)/1.2),330px);--w:calc(var(--ch)*.72);--gap:28px;
+--ch:clamp(120px,calc((100vh - 200px)/1.2),330px);--w:calc(var(--ch)*.72);--gap:max(28px,calc(var(--ch)*.12));
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box}
@@ -33,11 +33,16 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .tab{flex:none;padding:6px 12px;font-size:13px;font-weight:600;color:var(--mut);border-bottom:2px solid transparent;white-space:nowrap}
 .tab.on{color:#fff;border-color:var(--cy);text-shadow:0 0 12px rgba(34,229,255,.7)}
 .stage{flex:1;position:relative;min-height:0;overflow:hidden;touch-action:pan-y}
-#track{position:absolute;left:50%;top:50%;display:flex;gap:var(--gap);transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+#track{position:absolute;width:max-content;left:50%;top:50%;display:flex;align-items:center;gap:var(--gap);transition:transform .35s cubic-bezier(.2,.8,.2,1)}
 .card{flex:none;position:relative;width:var(--w);height:var(--ch);border-radius:14px;overflow:hidden;background:#0a0d10;transform:scale(.88);opacity:.5;transition:transform .3s,opacity .3s,box-shadow .3s;cursor:pointer}
+/* Keep box art proportional within the available height and width. */
+.card.ready{width:min(calc(var(--ch)*var(--ratio)),calc(var(--ch)*1.38),68vw);height:auto;aspect-ratio:var(--ratio)}
+.art{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;visibility:hidden}
+.ready .art{visibility:visible}
+.ready .cover{display:none}
 .card.active{transform:scale(1.15);opacity:1;box-shadow:0 0 0 1px rgba(34,229,255,.75),0 0 26px rgba(34,229,255,.35),0 0 64px rgba(155,92,255,.4)}
 .cover{position:absolute;inset:0;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;font-size:calc(var(--ch)*.28);font-weight:800;color:rgba(255,255,255,.88);letter-spacing:.04em}
-.badge{position:absolute;left:8px;top:8px;max-width:75%;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:700;background:rgba(0,0,0,.72);border:1px solid rgba(34,229,255,.5);color:var(--cy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{position:absolute;left:8px;top:8px;max-width:min(75%,calc(100% - 36px));padding:3px 8px;border-radius:999px;font-size:10px;font-weight:700;background:rgba(0,0,0,.72);border:1px solid rgba(34,229,255,.5);color:var(--cy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .star{position:absolute;right:8px;top:6px;font-size:16px;color:#ffd24a;text-shadow:0 0 8px #000}
 .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--mut);font-size:15px;padding:20px}
 .info{flex:none;height:50px;display:flex;align-items:center;justify-content:center;gap:16px}
@@ -190,15 +195,34 @@ function initials(t){return t.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0
 function cur(){return list()[idx]}
 
 function cardHTML(g,ri,i){
-  const h=hue(g.title),bg=g.cover?`background-image:url('${g.cover.replace(/'/g,"%27")}')`:`background:linear-gradient(155deg,hsl(${h},70%,28%),hsl(${(h+70)%360},65%,12%))`;
+  const h=hue(g.title),bg=`background:linear-gradient(155deg,hsl(${h},70%,28%),hsl(${(h+70)%360},65%,12%))`;
   const bd=g._ra?(g._ra==="game"?g.platform.split(" · ")[0]:g._ra==="profile"?"Profile":"RetroAchievements"):(g._c?g.platform:(g.console||CAT_LABEL[g.type]||""));
-  return `<div class="card" data-r="${ri}" data-i="${i}"><div class="cover" style="${bg}">${g.cover?"":esc(initials(g.title))}</div><span class="badge">${esc(bd)}</span>${g.fav?'<span class="star">★</span>':""}${g.pct!=null?`<div class="pg"><i style="width:${Math.round(g.pct*100)}%"></i></div>`:""}</div>`}
+  return `<div class="card" data-r="${ri}" data-i="${i}"><div class="cover" style="${bg}">${esc(initials(g.title))}</div>${g.cover?`<img class="art" alt="" draggable="false" src="${esc(g.cover)}">`:""}<span class="badge">${esc(bd)}</span>${g.fav?'<span class="star">★</span>':""}${g.pct!=null?`<div class="pg"><i style="width:${Math.round(g.pct*100)}%"></i></div>`:""}</div>`}
 const ET={console:"No consoles yet. Press X to add one, or type a console name when you add a game.",fav:"No favorites yet. Press Y on a game to add one."};
+function fitCover(img){
+  if(!img.naturalWidth||!img.naturalHeight||!img.isConnected)return;
+  const card=img.parentElement;
+  card.style.setProperty("--ratio",img.naturalWidth/img.naturalHeight);
+  card.classList.add("ready");
+}
+// Recenter once per layout pass, including when a previous cover loads late.
+const layoutObserver=new ResizeObserver(entries=>{
+  for(const {target,contentRect} of entries){
+    if(target.id==="stage"&&contentRect.height)
+      target.style.setProperty("--ch",Math.min(330,contentRect.height/1.25)+"px");
+  }
+  update(true);
+});
+layoutObserver.observe($("#stage"));
 function render(){
   if(oc!==null&&!cons().some(c=>c.name.toLowerCase()===oc.toLowerCase()))oc=null;
   const L=list();if(idx>=L.length)idx=Math.max(0,L.length-1);
   $("#tabs").innerHTML='<span class="bump" id="bL">L1</span>'+TABS.map((c,i)=>`<button class="tab${i===tab?" on":""}" data-t="${i}">${c[0]==="console"&&oc!==null?"CONSOLES › "+esc(oc):c[1]}</button>`).join("")+'<span class="bump" id="bR">R1</span>';
   $("#track").innerHTML=L.map((g,i)=>cardHTML(g,0,i)).join("");
+  for(const img of $("#track").querySelectorAll(".art")){
+    if(img.complete)fitCover(img);
+    else img.onload=()=>fitCover(img);
+  }
   const st=$("#stage");st.querySelectorAll(".empty").forEach(e=>e.remove());
   if(!L.length)st.insertAdjacentHTML("beforeend",`<div class="empty">${ET[rk()]||(isCT()?"No games in this console yet. Press X to add one.":"Nothing here yet. Press X to add a game or app.")}</div>`);
   update(true);
@@ -643,6 +667,7 @@ tick();setInterval(tick,1000);
 addEventListener("resize",()=>update(true));
 addEventListener("orientationchange",()=>setTimeout(()=>update(true),250));
 if("serviceWorker" in navigator){addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}
+layoutObserver.observe($("#track"));
 render();raRefresh();
 </script>
 </body>
