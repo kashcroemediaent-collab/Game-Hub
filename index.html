@@ -92,6 +92,7 @@ textarea{height:34vh;font-family:ui-monospace,Menlo,monospace;font-size:12px}
 .pi:active{background:#10161b}.pi input[type=range]{width:120px}.pi input[type=checkbox]{width:20px;height:20px}
 .gr{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
 .gr img{width:40px;height:40px;border-radius:8px;flex:none;object-fit:cover;background:#111}.gr b{display:block}.gr span{color:var(--mut);font-size:12px}
+.coverChoice{flex:none;width:132px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid #33404b;border-radius:9px;text-align:center}.coverChoice img{max-width:118px;object-fit:contain}.coverChoice span,.coverChoice small{font-size:11px;overflow-wrap:anywhere}.coverChoice small{color:var(--mut)}.coverChoice.sel{border-color:var(--cy)}
 </style>
 </head>
 <body>
@@ -293,9 +294,9 @@ function openForm(g){
   m.querySelector("#fCancel").onclick=closeModal;
   const fnd=()=>findCovers($("#fTitle").value,$("#fCon").value,$("#fCat").value,"#covRes","#covMsg");
   m.querySelector("#fFind").onclick=fnd;
-  if(!e)m.querySelector("#fTitle").addEventListener("change",()=>{if(!pendingCover&&$("#fTitle").value.trim()&&!$("#covRes").children.length)fnd()});
+  if(!e)for(const id of ["#fTitle","#fCon","#fCat"])m.querySelector(id).addEventListener("change",()=>{if(!pendingCover&&$("#fTitle").value.trim())fnd()});
   m.querySelector("#fCover").onchange=async ev=>{
-    const f=ev.target.files[0];if(!f)return;
+    const f=ev.target.files[0];if(!f)return;coverPick++;
     try{pendingCover=await shrink(f);$("#fMsg").style.color="var(--cy)";$("#fMsg").textContent="Cover ready."}
     catch(x){$("#fMsg").style.color="";$("#fMsg").textContent="Couldn’t read that image. Try a JPG or PNG."}
   };
@@ -332,69 +333,47 @@ function shrink(file,max){
     r.readAsDataURL(file);
   });
 }
-const LRR=[[/playstation portable|\bpsp\b/,"Sony_-_PlayStation_Portable"],[/playstation 2|\bps2\b/,"Sony_-_PlayStation_2"],[/playstation|\bps1\b|\bpsx\b/,"Sony_-_PlayStation"],[/super nintendo|\bsnes\b|super famicom/,"Nintendo_-_Super_Nintendo_Entertainment_System"],[/nintendo 64|\bn64\b/,"Nintendo_-_Nintendo_64"],[/game boy advance|\bgba\b/,"Nintendo_-_Game_Boy_Advance"],[/game boy color|\bgbc\b/,"Nintendo_-_Game_Boy_Color"],[/game boy|\bgb\b/,"Nintendo_-_Game_Boy"],[/nintendo ds|\bnds\b/,"Nintendo_-_Nintendo_DS"],[/3ds/,"Nintendo_-_Nintendo_3DS"],[/gamecube|\bgcn\b/,"Nintendo_-_GameCube"],[/\bwii\b/,"Nintendo_-_Wii"],[/\bnes\b|nintendo entertainment|famicom/,"Nintendo_-_Nintendo_Entertainment_System"],[/mega drive|genesis/,"Sega_-_Mega_Drive_-_Genesis"],[/master system/,"Sega_-_Master_System_-_Mark_III"],[/game gear/,"Sega_-_Game_Gear"],[/saturn/,"Sega_-_Saturn"],[/dreamcast/,"Sega_-_Dreamcast"]];
+const LRR=[[/playstation portable|\bpsp\b/,"Sony_-_PlayStation_Portable"],[/playstation 2|\bps2\b/,"Sony_-_PlayStation_2"],[/playstation(?: 1)?$|\bps1\b|\bpsx\b/,"Sony_-_PlayStation"],[/super nintendo|\bsnes\b|super famicom/,"Nintendo_-_Super_Nintendo_Entertainment_System"],[/nintendo 64|\bn64\b/,"Nintendo_-_Nintendo_64"],[/game boy advance|\bgba\b/,"Nintendo_-_Game_Boy_Advance"],[/game boy color|\bgbc\b/,"Nintendo_-_Game_Boy_Color"],[/game boy|\bgb\b/,"Nintendo_-_Game_Boy"],[/nintendo ds$|\bnds\b|^ds$/,"Nintendo_-_Nintendo_DS"],[/3ds/,"Nintendo_-_Nintendo_3DS"],[/gamecube|\bgcn\b/,"Nintendo_-_GameCube"],[/\bwii\b/,"Nintendo_-_Wii"],[/\bnes\b|nintendo entertainment|famicom/,"Nintendo_-_Nintendo_Entertainment_System"],[/mega drive|genesis/,"Sega_-_Mega_Drive_-_Genesis"],[/master system/,"Sega_-_Master_System_-_Mark_III"],[/game gear/,"Sega_-_Game_Gear"],[/saturn/,"Sega_-_Saturn"],[/dreamcast/,"Sega_-_Dreamcast"]];
 function lrRepo(n){n=(n||"").toLowerCase();const f=LRR.find(r=>r[0].test(n));return f?f[1]:null}
 const lrCache={};
 function jsonp(url,ms){return new Promise((res,rej)=>{const cb="jp"+Math.random().toString(36).slice(2),sc=document.createElement("script");
   const cl=()=>{clearTimeout(t);delete window[cb];sc.remove()},t=setTimeout(()=>{cl();rej(new Error("timeout"))},ms||7000);
   window[cb]=d=>{cl();res(d)};sc.onerror=()=>{cl();rej(new Error("error"))};sc.src=url+"&callback="+cb;document.head.appendChild(sc)})}
+const coverNorm=t=>String(t).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]/g,'');
+const gameName=n=>n.replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s*\[[^\]]*\]\s*/g,' ').trim();
+function coverRank(n,t){const a=coverNorm(gameName(n)),b=coverNorm(gameName(t));if(!a||!b)return 0;return a===b?100:(a.includes(b)||b.includes(a))&&Math.min(a.length,b.length)>=5?40:0}
+function regionRank(n){return /\(USA(?:,|\))/.test(n)?5:/\(World\)/.test(n)?4:/\(Europe(?:,|\))/.test(n)?3:/\(Japan(?:,|\))/.test(n)?2:1}
+async function coverFetch(u){const c=new AbortController(),timer=setTimeout(()=>c.abort(),8000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
+async function lrNames(repo){if(lrCache[repo])return lrCache[repo];let names=[];try{const j=await coverFetch('https://api.github.com/repos/libretro-thumbnails/'+repo+'/git/trees/master?recursive=1');names=(j.tree||[]).filter(x=>x.path.startsWith('Named_Boxarts/')&&x.path.endsWith('.png')).map(x=>x.path.slice(14,-4));}catch(e){}if(!names.length){try{const j=await coverFetch('https://data.jsdelivr.com/v1/packages/gh/libretro-thumbnails/'+repo+'@master?structure=flat');names=(j.files||[]).map(x=>x.name).filter(n=>n.startsWith('/Named_Boxarts/')&&n.endsWith('.png')).map(n=>n.slice(15,-4))}catch(e){}}if(names.length)lrCache[repo]=names;return names}
+function imageExists(url){return new Promise(resolve=>{const im=new Image(),timer=setTimeout(()=>done(false),5000);function done(ok){clearTimeout(timer);im.onload=im.onerror=null;resolve(ok)}im.onload=()=>done(true);im.onerror=()=>done(false);im.src=url})}
 async function lrFind(repo,title){
-  const base=n=>"https://cdn.jsdelivr.net/gh/libretro-thumbnails/"+repo+"@master/Named_Boxarts/"+encodeURIComponent(n)+".png";
-  const clean=title.replace(/[&*\/:`<>?\\|"]/g,"_");
-  const direct=["",""," (USA)"," (Europe)"," (Japan)"," (USA, Europe)"," (World)"].slice(1).map(r=>clean+r);
-  let names=[];
-  try{
-    if(!lrCache[repo]){const r=await fetch("https://data.jsdelivr.com/v1/packages/gh/libretro-thumbnails/"+repo+"@master?structure=flat");const j=await r.json();
-      lrCache[repo]=(j.files||[]).map(f=>f.name).filter(n=>n.startsWith("/Named_Boxarts/")&&n.endsWith(".png")).map(n=>n.slice(15,-4))}
-    const toks=title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    names=lrCache[repo].filter(n=>{const l=n.toLowerCase();return toks.every(t=>l.includes(t))}).sort((a,b)=>a.length-b.length).slice(0,6);
-  }catch(e){}
-  const all=[...new Set(names.concat(direct))];
-  const ok=await Promise.all(all.map(n=>new Promise(r=>{const im=new Image();im.onload=()=>r(n);im.onerror=()=>r(null);im.src=base(n)})));
-  return ok.filter(Boolean).map(n=>({url:base(n),label:n}));
+ const clean=title.replace(/[&*\/:`<>?\\|"]/g,'_');
+ const direct=[' (USA)',' (USA, Europe)',' (World)',' (Europe)',' (Japan)',''].map(r=>clean+r);
+ const names=await lrNames(repo);
+ const ranked=[...new Set([...names.filter(n=>coverRank(n,title)>0),...direct])].sort((a,b)=>coverRank(b,title)-coverRank(a,title)||regionRank(b)-regionRank(a)||a.length-b.length).slice(0,18);
+ const out=[];for(let i=0;i<ranked.length;i+=6){const batch=await Promise.all(ranked.slice(i,i+6).map(async n=>{const path=repo+'/master/Named_Boxarts/'+encodeURIComponent(n)+'.png';const url='https://raw.githubusercontent.com/libretro-thumbnails/'+path;const mirror='https://cdn.jsdelivr.net/gh/libretro-thumbnails/'+repo+'@master/Named_Boxarts/'+encodeURIComponent(n)+'.png';const found=await imageExists(url)?url:await imageExists(mirror)?mirror:null;return found?{url:found,label:n,confident:coverRank(n,title)===100}:null}));out.push(...batch.filter(Boolean));if(out.length>=12)break}return out.slice(0,12)
 }
-async function itunesFind(t){const d=await jsonp("https://itunes.apple.com/search?media=software&limit=6&term="+encodeURIComponent(t));
-  return (d.results||[]).map(r=>({url:r.artworkUrl512||r.artworkUrl100||"",label:r.trackName})).filter(x=>x.url)}
+async function itunesFind(t){const d=await jsonp('https://itunes.apple.com/search?country=us&media=software&limit=15&term='+encodeURIComponent(t));return (d.results||[]).map(r=>({url:r.artworkUrl512||r.artworkUrl100||'',label:r.trackName,confident:coverNorm(r.trackName)===coverNorm(t)})).filter(x=>x.url).sort((a,b)=>Number(b.confident)-Number(a.confident))}
 async function wikiFind(t,suf){const r=await fetch("https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=400&format=json&origin=*&gsrsearch="+encodeURIComponent(t+suf));
   const j=await r.json();return Object.values((j.query&&j.query.pages)||{}).sort((a,b)=>a.index-b.index).filter(p=>p.thumbnail).map(p=>({url:p.thumbnail.source,label:p.title}))}
 async function toData(u){try{const r=await fetch(u);if(!r.ok)throw 0;return await shrink(await r.blob())}catch(e){return u}}
 async function gatherCovers(title,con,type){
-  const repo=type==="remote"||type==="console"?null:lrRepo(con),jobs=[];
-  const tag=(p,src)=>p.then(a=>a.map(x=>Object.assign({src},x)));
-  if(repo)jobs.push(tag(lrFind(repo,title),"lr"));
-  if(type!=="console")jobs.push(tag(itunesFind(title),"it"));
-  jobs.push(tag(wikiFind(title,type==="console"?" video game console":" video game"),"wk"));
-  const out=await Promise.allSettled(jobs),seen=new Set(),c=[];
-  out.forEach(o=>{if(o.status==="fulfilled")o.value.forEach(x=>{if(x.url&&!seen.has(x.url)){seen.add(x.url);c.push(x)}})});
-  return c}
-let filling=false;
+ const repo=type==='game'?lrRepo(con):null;
+ if(repo)return (await lrFind(repo,title)).map(x=>({...x,src:'Libretro'}));
+ if(type==='console')return (await wikiFind(title,' video game console')).map(x=>({...x,src:'Wikipedia',confident:false}));
+ if(type==='game'&&con.trim()&&!/^(ios|iphone|ipad|native ios)$/i.test(con.trim()))return [];
+ return (await itunesFind(title)).map(x=>({...x,src:'App Store'}));
+}
+let filling=false,coverSearch=0,coverPick=0;
 async function fillCovers(){
-  if(filling)return;
-  const todo=lib.filter(g=>!g.cover);
-  closeModal();
-  if(!todo.length){say("Every game already has a cover.");return}
-  filling=true;let n=0;
-  for(let i=0;i<todo.length;i++){
-    const g=todo[i];say("Finding covers… "+(i+1)+"/"+todo.length+" · "+g.title,0,60000);
-    try{const c=(await gatherCovers(g.title,g.console,g.type)).filter(x=>g.type==="game"||x.src!=="wk");
-      if(c.length){g.cover=await toData(c[0].url);n++}}catch(e){}
-  }
-  filling=false;save();render();
-  say("Added "+n+" cover"+(n===1?"":"s")+"."+(todo.length-n?" "+(todo.length-n)+" not found.":"")+" Open Edit on any game to pick a different one.",0,7000);
+ if(filling)return;const todo=lib.filter(g=>!g.cover);closeModal();if(!todo.length){say('Every game already has a cover.');return}filling=true;let n=0;
+ try{for(let i=0;i<todo.length;i++){const g=todo[i];say('Finding covers… '+(i+1)+'/'+todo.length+' · '+g.title,0,60000);try{const c=(await gatherCovers(g.title,g.console,g.type)).find(x=>x.confident);if(!c)continue;const data=await toData(c.url);const current=lib.find(x=>x.id===g.id);if(current&&!current.cover&&current.title===g.title&&current.console===g.console&&current.type===g.type){current.cover=data;if(save())n++;else current.cover=''}}catch(e){}}}finally{filling=false;render();say('Added '+n+' covers. '+(todo.length-n)+' left for manual review.',0,7000)}
 }
 async function findCovers(title,con,type,resSel,msgSel){
-  title=(title||"").trim();const res=$(resSel),msg=$(msgSel);
-  if(!title){msg.textContent="Type a title first.";return}
-  msg.textContent="Searching…";res.innerHTML="";
-  const c=await gatherCovers(title,con,type);
-  if(!res.isConnected)return;
-  if(!c.length){msg.textContent=navigator.onLine?"No covers found. Try the exact title, or upload your own.":"You’re offline. Upload a cover instead.";return}
-  msg.textContent="Tap a cover to use it.";
-  res.innerHTML=c.slice(0,12).map((x,i)=>`<img src="${esc(x.url)}" data-i="${i}" alt="${esc(x.label)}" title="${esc(x.label)}" onerror="this.remove()">`).join("");
-  res.onclick=async ev=>{const im=ev.target.closest("img");if(!im)return;
-    [...res.children].forEach(n=>n.classList.remove("sel"));im.classList.add("sel");msg.textContent="Fetching cover…";
-    pendingCover=await toData(c[+im.dataset.i].url);
-    msg.textContent=pendingCover.startsWith("data:")?"Cover set.":"Cover set as an online link (couldn’t embed it)."};
+ title=(title||'').trim();const res=$(resSel),msg=$(msgSel),token=++coverSearch;coverPick++;if(!title){msg.textContent='Type a title first.';return}msg.textContent='Searching…';res.innerHTML='';let c=[];try{c=await gatherCovers(title,con,type)}catch(e){if(res.isConnected&&token===coverSearch)msg.textContent='Artwork service unavailable. Retry or upload a cover.';return}
+ if(!res.isConnected||token!==coverSearch)return;if(!c.length){msg.textContent='No covers found. Check console and title, or upload artwork.';return}msg.textContent='Choose your preferred cover.';
+ res.innerHTML=c.slice(0,12).map((x,i)=>`<button type="button" class="coverChoice" data-i="${i}"><img src="${esc(x.url)}" alt="${esc(x.label)}" onerror="this.parentElement.remove()"><span>${esc(x.label)}</span><small>${esc(x.src)}${x.confident?' · Exact match':''}</small></button>`).join('');
+ res.onclick=async ev=>{const button=ev.target.closest('.coverChoice');if(!button)return;const pick=++coverPick;[...res.children].forEach(n=>n.classList.toggle('sel',n===button));msg.textContent='Fetching cover…';const data=await toData(c[+button.dataset.i].url);if(!res.isConnected||token!==coverSearch||pick!==coverPick)return;pendingCover=data;msg.textContent=data.startsWith('data:')?'Cover ready. Save to apply.':'Online cover ready. Save to apply.'};
 }
 /* RetroAchievements */
 const RAK="gamehub.ra.v1",RAM="https://media.retroachievements.org";
@@ -529,7 +508,7 @@ function openConsoleForm(name){
   pendingCover=meta?meta.cover||"":"";
   m.querySelector("#cCancel").onclick=closeModal;
   m.querySelector("#cFind").onclick=()=>findCovers($("#cName").value,"","console","#ccRes","#ccMsg");
-  m.querySelector("#cCover").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;
+  m.querySelector("#cCover").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;coverPick++;
     try{pendingCover=await shrink(f);$("#cMsg").style.color="var(--cy)";$("#cMsg").textContent="Cover ready."}
     catch(x){$("#cMsg").style.color="";$("#cMsg").textContent="Couldn’t read that image. Try a JPG or PNG."}};
   if(e)m.querySelector("#cDel").onclick=ev=>{
